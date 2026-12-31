@@ -147,7 +147,8 @@ internal object NoticeCapsule {
             body.words = words
             body.elevation = ui.uf(30)
             val lp = ui.fl(face + ui.u(18 + 700 + 34) + pad, tall, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            lp.topMargin = ui.u(26)
+            // Under the menu where the page has one: over it, its sections showed through.
+            lp.topMargin = ui.u(if (page.window.decorView.findViewWithTag<View>(TopMenu.TAG) != null) TopMenu.TOP + TopMenu.HIGH + 12 else 26)
             root.addView(body, lp)
         }
 

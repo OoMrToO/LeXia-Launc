@@ -2263,7 +2263,7 @@ class SettingsActivity : Activity() {
             ),
             Row("Film listesi", "Ana ekrandaki filmlerin son yenilendiği gün. Her sabah kendiliğinden yenilenir.", value = { dayText(prefs.pickDate) }),
             Note("© 2026 LeXia Launcher. Tüm hakları saklıdır; uygulama ve tasarımı izinsiz kopyalanamaz, değiştirilip dağıtılamaz.\n" +
-                "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den alınır; eksik bölüm resimleri TVmaze'den (CC BY-SA). Yazı tipi: Inter (SIL Open Font License).")
+                "Film bilgileri ve görseller TMDB'den, puanlar IMDb'den alınır; eksik bölüm resimleri TVmaze'den (CC BY-SA). Yazı tipi: Manrope (SIL Open Font License).")
         )
     }
 

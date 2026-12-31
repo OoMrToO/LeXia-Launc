@@ -333,11 +333,17 @@ object Fx {
         shine.alpha = 0f
         card.addView(shine, FrameLayout.LayoutParams(ui.u(120), FrameLayout.LayoutParams.MATCH_PARENT))
         val edge = View(card.context)
-        val e = GradientDrawable()
-        e.setColor(Color.TRANSPARENT)
-        e.cornerRadius = ui.uf(radius)
-        e.setStroke(maxOf(1, ui.u(2)), Color.argb(170, 255, 255, 255))
-        edge.background = e
+        // A white ring with a dark line inside it: the picture stands a little off the ring, inside the card's own edge
+        // (the card is cut at its corners; a ring outside it would be too).
+        val ring = GradientDrawable()
+        ring.setColor(Color.TRANSPARENT)
+        ring.cornerRadius = ui.uf(radius)
+        ring.setStroke(maxOf(2, ui.u(4)), Color.WHITE)
+        val gap = GradientDrawable()
+        gap.setColor(Color.TRANSPARENT)
+        gap.cornerRadius = ui.uf(maxOf(0, radius - 3))
+        gap.setStroke(maxOf(1, ui.u(4)), C.BG)
+        edge.background = android.graphics.drawable.LayerDrawable(arrayOf(gap, ring)).apply { ui.u(3).let { setLayerInset(0, it, it, it, it) } }
         edge.alpha = 0f
         card.addView(edge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         card.cameraDistance = 12000 * card.resources.displayMetrics.density
@@ -350,10 +356,9 @@ object Fx {
                 if (outline.alpha > 0.99f) outline.alpha = 0.99f
             }
         }
-        // The card's own colour: its edge takes it, and its glow (its shadow) while focused.
+        // The card's own colour: its glow (its shadow) takes it while focused.
         val colour = {
             val c = poster(card) { Img.bitmapOf(it) }?.let { accent(it) } ?: 0
-            e.setStroke(maxOf(1, ui.u(if (c != 0) 3 else 2)), if (c != 0) blend(c, Color.WHITE, 0.15f) else Color.argb(170, 255, 255, 255))
             if (c != 0 && !lite && android.os.Build.VERSION.SDK_INT >= 28) {
                 card.outlineSpotShadowColor = c
                 card.outlineAmbientShadowColor = c

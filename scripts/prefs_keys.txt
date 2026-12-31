@@ -180,6 +180,7 @@ trailerRes int
 imdb:$type:$tmdbId text
 contRowAdded bool
 homeV2 bool
+homeV3 bool
 titles text
 finishes text
 cinemaMode bool

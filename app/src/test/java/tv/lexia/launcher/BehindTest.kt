@@ -367,41 +367,6 @@ class BehindTest {
         a.finish()
     }
 
-    /** The home screen, going along a row. */
-    @Test fun anaEkranSatirlari() {
-        val a = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val frame = FrameLayout(a)
-        val stage = FrameLayout(a).also { frame.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        val glow = FrameLayout(a).also { frame.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        val peek = HomePeek(a, Ui(a), stage, glow, frame)
-        a.setContentView(frame)
-        @Suppress("UNCHECKED_CAST") val backs = (peek.get("backs") as Array<ImageView>).toList()
-        fun name() = if ((peek.get("panel") as View).alpha > 0f) said(peek.get("title")) else ""
-        onDisk("/fon1.png")
-        onDisk("/fon2.png")
-        peek.film(film(1), "Sana özel")
-        darkest(backs) { light(backs) > 250 }
-        val first = backs.maxBy { it.alpha }.let(Img::bitmapOf)
-        peek.film(film(2), "Sana özel")
-        val least = darkest(backs) { backs.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
-        assertTrue("half way as light as before: $least of 255", least >= 250)
-        assertEquals("Film 2", name())
-        Img.clear()
-        val second = backs.maxBy { it.alpha }.let(Img::bitmapOf)
-        peek.film(film(1), "Sana özel")
-        assertEquals("the last film's picture under the new name, frames", 0, early(backs, "Film 1", second, { come(peek) }) { peek.get("title") as View })
-        // Late, or not coming at all: LeXia's own dark ground, not the last film.
-        peek.film(film(4), "Sana özel")
-        darkest(backs, more = 1_600) { name() == "Film 4" }
-        assertTrue("the last film's picture under the new name", light(backs) < 60)
-        // Back at the top: the film of the day shows again.
-        peek.hide()
-        darkest(backs) { true }
-        assertEquals(0, light(backs))
-        peek.film(film(1), "Sana özel")
-        darkest(backs) { light(backs) > 250 }
-    }
-
     @Test fun arama() {
         val a = Robolectric.buildActivity(SearchActivity::class.java).setup().get()
         val backs = a.backs.map { it!! }

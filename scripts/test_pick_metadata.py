@@ -13,6 +13,26 @@ import pick
 
 
 class PickMetadataTest(unittest.TestCase):
+    def test_turkish_series_not_only_on_a_channel_this_week(self):
+        """31 Aralık: "Yerli Diziler" had only what is on television now."""
+        def series(i, **more):
+            return {"id": i, "name": f"Dizi {i}", "poster_path": "/p.jpg", "overview": "Özet.", "genre_ids": [18], **more}
+        asked = []
+        def tmdb(path, **q):
+            asked.append(q)
+            if q.get("with_status") == "3":
+                raise OSError("yok")
+            return {"results": [series(1), series(2, genre_ids=[10767]), series(3, overview=""), *[series(i) for i in range(4, 30)]]}
+        with patch.object(pick, "tmdb_retry", side_effect=tmdb):
+            rows = pick.yerli_rows(datetime.datetime(2026, 12, 31))
+        # A row not reached is left out; the others stand.
+        self.assertEqual({"yerli_platform", "yerli_loved", "yerli_classic"}, set(rows))
+        self.assertEqual([1, 4, 5], [c["id"] for c in rows["yerli_loved"]][:3])
+        self.assertTrue(all(len(r) == 14 and all(c["type"] == "tv" for c in r) for r in rows.values()))
+        for q in asked:
+            self.assertEqual(("TR", "tr"), (q["with_origin_country"], q["with_original_language"]))
+            self.assertLessEqual(q["first_air_date.lte"], "2026-12-31")
+
     def test_platform_aliases_are_canonical_and_stores_are_excluded(self):
         self.assertEqual("Disney+", pick.canonical_platform_name("DISNEY PLUS"))
         self.assertEqual("HBO Max", pick.canonical_platform_name("BluTV"))

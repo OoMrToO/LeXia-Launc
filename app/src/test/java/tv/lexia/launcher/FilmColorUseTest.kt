@@ -57,20 +57,16 @@ class FilmColorUseTest {
         assertFalse(Fx.accentKnown(logo))
     }
 
-    /** Its white words on a yellow film were hard to read: the button is as deep as they need, in the film's own hue. */
+    /** "İzle" is LeXia's lime over every film (31 Aralık): its words are dark and read on it, chosen or not. */
     @Test
-    fun izleIsReadInEveryFilmsColour() {
+    fun izleIsReadInItsOwnColour() {
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         val ui = Ui(a)
-        for (film in listOf(Color.rgb(250, 225, 40), Color.rgb(25, 60, 190), Color.rgb(178, 16, 22), Color.rgb(60, 200, 120), 0)) {
-            val c = if (film == 0) 0 else Fx.accent(picture(film))
-            val b = HomeLook.play(ui, a, "İzle") { c }
-            val colors = (b.background as GradientDrawable).colors!!
-            assertEquals(2, colors.size)
-            assertTrue("${Integer.toHexString(film)}: ${onWhite(colors[0])}", onWhite(colors[0]) >= 3.2)
-            assertTrue("${Integer.toHexString(film)}: ${onWhite(colors[1])}", onWhite(colors[1]) >= 6.4)
+        for (film in listOf(Color.rgb(250, 225, 40), Color.rgb(25, 60, 190), 0)) {
+            val b = HomeLook.play(ui, a, "İzle") { film }
+            val words = Color.luminance(b.currentTextColor)
+            val ground = Color.luminance((b.background as GradientDrawable).color?.defaultColor ?: C.LIME)
+            assertTrue("$words on $ground", (ground + 0.05) / (words + 0.05) >= 7)
         }
     }
-
-    private fun onWhite(c: Int) = 1.05 / (Color.luminance(c) + 0.05)
 }

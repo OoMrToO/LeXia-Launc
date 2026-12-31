@@ -16,16 +16,28 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-/** Shared colors. White focus plates on dark glass, like tvOS. */
+/** Shared colors: warm black, white words, one bright lime (31 Aralık, "afterlight" look). */
 object C {
+    /** The ground every page stands on. */
+    val BG = Color.parseColor("#0B0C0E")
+    /** Panels and cards on it, and buttons on those. */
+    val SURFACE = Color.parseColor("#16171A")
+    val BUTTON = Color.parseColor("#191A1D")
+    val LINE = Color.argb(20, 255, 255, 255)
+    /** LeXia's own light: "İzle", the full stop after a heading, progress, the current tab's dot. */
+    val LIME = Color.parseColor("#D2FC58")
+    /** Words and marks on [LIME]. */
+    val ON_LIME = Color.parseColor("#151A09")
+    /** The star beside a score on a poster. */
+    val STAR = Color.parseColor("#FFBF47")
     val INK = Color.parseColor("#0B0B0D")
-    val TEXT = Color.WHITE
+    val TEXT = Color.parseColor("#F9F9F6")
     val TEXT2 = Color.parseColor("#B8FFFFFF")
     val TEXT3 = Color.parseColor("#78FFFFFF")
     // Dark glass reads on bright and dark pictures alike.
     val GLASS = Color.parseColor("#6B1C1C22")
     val STROKE = Color.parseColor("#33FFFFFF")
-    val CARD = Color.parseColor("#1C1C1F")
+    val CARD = Color.parseColor("#191A1D")
     /** Small highlighted words: soft white, as on Apple TV (the film's own colour is Fx.accent). */
     val ACCENT = Color.parseColor("#E6FFFFFF")
     val INK2 = Color.parseColor("#99000000")
@@ -39,7 +51,7 @@ object D {
     /** Small badges: IMDb, age rating, dates. */
     const val BADGE = 6
     /** Every picture card: app tiles, posters, film cards. */
-    const val CARD = 16
+    const val CARD = 20
     /** Focus plates on lists (settings rows). */
     const val PLATE = 18
     /** Glass panels and cards that float over the screen. */
@@ -105,7 +117,7 @@ class Ui(private val ctx: Context) {
     fun u(n: Number): Int = (n.toFloat() * scale).roundToInt()
     fun uf(n: Number): Float = n.toFloat() * scale
 
-    /** Inter, bundled in assets; falls back to the system font. */
+    /** Manrope (SIL Open Font License, assets/fonts/Manrope_OFL.txt), bundled in assets; falls back to the system font. */
     /**
      * The cinema letter for big names (film names, page names, the screensaver): Oswald, tall and
      * narrow as on posters (SIL Open Font License, assets/fonts/Oswald_OFL.txt). Medium weight where
@@ -123,11 +135,11 @@ class Ui(private val ctx: Context) {
 
     fun font(weight: Int): Typeface {
         val file = when {
-            weight >= 800 -> "Inter_800ExtraBold"
-            weight >= 700 -> "Inter_700Bold"
-            weight >= 600 -> "Inter_600SemiBold"
-            weight >= 500 -> "Inter_500Medium"
-            else -> "Inter_400Regular"
+            weight >= 800 -> "Manrope_800ExtraBold"
+            weight >= 700 -> "Manrope_700Bold"
+            weight >= 600 -> "Manrope_600SemiBold"
+            weight >= 500 -> "Manrope_500Medium"
+            else -> "Manrope_400Regular"
         }
         return fonts.getOrPut(file) {
             try {
@@ -182,9 +194,8 @@ class Ui(private val ctx: Context) {
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(size) * textScale)
         t.setTextColor(color)
         t.typeface = font(weight)
-        // Big titles sit a little tighter, as Apple sets its display type (Inter's own tracking
-        // curve, from 28 up; body text keeps its natural spacing for reading across the room).
-        if (size >= 28f) t.letterSpacing = (-0.0223f + 0.185f * kotlin.math.exp(-0.1745f * size)).coerceAtLeast(-0.025f)
+        // Manrope sits close: words a little, big headings much (31 Aralık, the approved drawings).
+        t.letterSpacing = if (size >= 36f) -0.04f else if (size >= 28f) -0.025f else if (size >= 22f) -0.01f else 0f
         return t
     }
 
@@ -271,7 +282,8 @@ class Ui(private val ctx: Context) {
         val col = v.parent as? LinearLayout ?: return
         if (col.orientation != LinearLayout.VERTICAL || v.height < u(110)) return
         for (i in col.indexOfChild(v) + 1 until col.childCount) {
-            val words = (col.getChildAt(i) as? TextView)?.takeIf { !it.isFocusable } ?: return
+            // (A line of them too: the time left with its badges, a place with the name beside it.)
+            val words = col.getChildAt(i).takeIf { (it is TextView || it is LinearLayout && it.orientation == LinearLayout.HORIZONTAL) && !it.hasFocusable() } ?: return
             Motion.to(words, Motion.AWAY_Y, by, pull = Motion.FIRM)
         }
     }
@@ -321,6 +333,17 @@ class Ui(private val ctx: Context) {
         d.setTint(if (t.isFocused) C.INK else C.TEXT)
         t.setCompoundDrawables(d, null, null, null)
         t.compoundDrawablePadding = u(12)
+    }
+
+    /**
+     * A section's heading: large, close-set, with LeXia's lime full stop. The stop is drawn, not written, so the
+     * heading's text stays what it says ([Heading]).
+     */
+    fun heading(s: String, size: Number = 50): TextView = build(s, size.toFloat(), C.TEXT, 800, Heading(ctx)).also {
+        it.letterSpacing = -0.055f
+        it.includeFontPadding = false
+        it.maxLines = 1
+        it.ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
     /** Small spaced capitals over a row or section: "BU HAFTANIN TOP 10 FİLMİ". */
@@ -376,11 +399,10 @@ class Ui(private val ctx: Context) {
     /** "↑ Yükselişte" on a card whose title is climbing fast ([TmdbDiscover.rising]); nothing otherwise. */
     fun risingBadge(card: FrameLayout, p: Pick, gravity: Int = Gravity.TOP or Gravity.START) {
         if (p.id <= 0 || "${p.kind}:${p.id}" !in TmdbDiscover.rising) return
-        val t = text("↑ Yükselişte", 14, C.INK, 800)
+        val t = text("↑ Yükselişte", 15, C.ON_LIME, 800)
         t.includeFontPadding = false
         t.setPadding(u(10), u(5), u(10), u(5))
-        t.background = round(Color.argb(240, 255, 255, 255), D.BADGE)
-        t.elevation = uf(4)
+        t.background = round(C.LIME, 10)
         t.setTag(R.id.lexia_mark, WatchMarks.RISING)
         val lp = fl(wrap, wrap, gravity)
         lp.setMargins(u(10), u(10), u(10), 0)
@@ -495,3 +517,23 @@ class Ui(private val ctx: Context) {
 internal fun capitals(s: String): String = FOREIGN.fold(s.uppercase(java.util.Locale("tr", "TR"))) { t, name -> t.replace(name.replace('I', 'İ'), name) }
 
 private val FOREIGN = listOf("NETFLIX", "DISNEY", "PRIME VIDEO", "MUBI", "DISCOVERY", "BEIN", "FILMBOX")
+
+/** A heading that ends in a lime full stop ([Ui.heading]); none while it says nothing. */
+internal class Heading(ctx: Context) : TextView(ctx) {
+    private val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = C.LIME }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val room = Math.round(textSize * 0.24f)
+        if (paddingRight != room) setPadding(paddingLeft, paddingTop, room, paddingBottom)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val lines = layout ?: return
+        if (text.isNullOrEmpty()) return
+        val last = lines.lineCount - 1
+        val r = textSize * 0.082f
+        canvas.drawCircle(totalPaddingLeft + lines.getLineRight(last) + r * 1.35f, totalPaddingTop + lines.getLineBaseline(last) - r, r, dot)
+    }
+}

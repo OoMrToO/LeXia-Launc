@@ -11,7 +11,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 
 /**
- * Inter from the very files the home screen reads (`Ui.font`), a file for each weight (kullanıcı, 25 Aralık:
+ * Manrope (the font family is still named `Inter` where the player asks for it) from the very files the home screen reads (`Ui.font`), a file for each weight (kullanıcı, 25 Aralık:
  * "playeri vs, görünümleri eşlemediğimiz yer kalmamalı"). Android keeps a font once read, so the player
  * opens with the ones home already has instead of reading and shaping its own changeable one.
  */
@@ -33,10 +33,10 @@ object LeXiaFonts {
     }
 
     val Inter = FontFamily(
-        Letter("Inter_400Regular", FontWeight.Normal),
-        Letter("Inter_500Medium", FontWeight.Medium),
-        Letter("Inter_600SemiBold", FontWeight.SemiBold),
-        Letter("Inter_700Bold", FontWeight.Bold),
-        Letter("Inter_800ExtraBold", FontWeight.ExtraBold)
+        Letter("Manrope_400Regular", FontWeight.Normal),
+        Letter("Manrope_500Medium", FontWeight.Medium),
+        Letter("Manrope_600SemiBold", FontWeight.SemiBold),
+        Letter("Manrope_700Bold", FontWeight.Bold),
+        Letter("Manrope_800ExtraBold", FontWeight.ExtraBold)
     )
 }

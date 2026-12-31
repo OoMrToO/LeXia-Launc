@@ -1530,7 +1530,7 @@ class TrailerActivity : Activity() {
         nextTitle = ui.text("", 22, C.TEXT, 700)
         nextTitle.maxLines = 1
         nextTitle.ellipsize = TextUtils.TruncateAt.END
-        nextText.addView(nextTitle, ui.ll(ui.u(260), ui.wrap, top = 4))
+        nextText.addView(nextTitle, ui.ll(ui.u(236), ui.wrap, top = 4))
         nextCard.addView(nextText, ui.ll(ui.wrap, ui.wrap, left = 16))
         nextCard.visibility = View.GONE
         row.addView(nextCard)

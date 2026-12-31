@@ -185,15 +185,13 @@ class BrightPictureTest {
         read(a, root = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView)
     }
     @Test fun anaEkran() { films(255); read(home()) }
-    @Test fun anaEkranSatirlari() { films(255); val a = home(); views(a.window.decorView).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus(); settle(2_400); read(a) }
+    @Test fun anaEkranSatirlari() { films(255); val a = home(); views(a.window.decorView).first { it.isFocusable && it.getTag(R.id.lexia_pick) != null }.requestFocus(); settle(2_400); System.getenv("LEXIA_SHOTS")?.let { d -> val b = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888); a.window.decorView.draw(Canvas(b)); File(d, "parlak.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }; read(a) }
 
     /** Dark behind the words only: the left of a bright picture, under the page's name, keeps its light. */
     @Test fun aBrightPictureKeepsItsLightOnTheLeft() {
         val white = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-        for ((name, parts) in listOf("ana ekran" to Shades.HOME, "Kütüphanem" to Shades.LIBRARY, "Hafta sonu" to Shades.WEEKEND, "platformlar" to Shades.PLATFORMS)) {
+        for ((name, parts) in listOf("Kütüphanem" to Shades.LIBRARY, "Hafta sonu" to Shades.WEEKEND, "platformlar" to Shades.PLATFORMS)) {
             val shade = Shade(app, parts).apply { layout(0, 0, 1920, 1080) }
-            // (The home screen at rest: its rows have their own.)
-            if (parts === Shades.HOME) shade.hold(Shades.ROW, 0f, 0)
             fun light(need: FloatArray?): Double {
                 shade.suit(need, 0)
                 val b = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
@@ -203,18 +201,6 @@ class BrightPictureTest {
             val share = light(shade.need(white)) / light(null)
             assertTrue("$name: only $share of its light", share > 0.85)
         }
-    }
-
-    /** The greeting is gone after a moment, and what was behind it with it: the film of the day has its whole left. */
-    @Test fun theGreetingTakesItsShadeWithIt() {
-        films(255)
-        val a = home()
-        val shade = views(a.window.decorView).filterIsInstance<Shade>().single { it.size == Shades.HOME.size }
-        fun corner(): Int { val b = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }; Canvas(b).apply { scale(0.25f, 0.25f) }.let { shade.draw(it) }; return Color.red(b.getPixel(60, 60)) }
-        val during = corner()
-        settle(12_000)
-        assertTrue("$during, then ${corner()}", corner() > during + 40)
-        a.finish()
     }
 
     /** Left and middle of a dark film's picture: as light as before this shade came. */

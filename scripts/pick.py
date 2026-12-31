@@ -1345,6 +1345,34 @@ def local_titles(today):
     return out
 
 
+def yerli_questions(today):
+    """Keşfet › Yerli Diziler's own rows, as the TV asks them (TmdbDiscover.yerliParams): not only what is on a channel
+    this week (31 Aralık, owner: "orda sadece tvde dönen diziler oluyor")."""
+    base = {"with_origin_country": "TR", "with_original_language": "tr", "sort_by": "popularity.desc",
+            "first_air_date.lte": today.strftime("%Y-%m-%d"), "without_genres": "10763,10764,10767"}
+    return {
+        "yerli_platform": {**base, "sort_by": "first_air_date.desc", "vote_count.gte": "3", "watch_region": "TR",
+                           "with_watch_monetization_types": "flatrate"},
+        "yerli_loved": {**base, "vote_average.gte": "7.5", "vote_count.gte": "30"},
+        "yerli_ended": {**base, "with_status": "3", "vote_count.gte": "15"},
+        "yerli_classic": {**base, "first_air_date.lte": "2012-12-31", "vote_count.gte": "10"},
+    }
+
+
+def yerli_rows(today, most=14):
+    """{row: its series}: ready in the day's list, so the TV waits for nothing. A row TMDB does not give is left out."""
+    out = {}
+    for name, q in yerli_questions(today).items():
+        try:
+            found = tmdb_retry("discover/tv", language="tr-TR", **q)["results"]
+        except Exception as e:
+            print("Yerli diziler alınamadı:", name, e)
+            continue
+        out[name] = [info(m, "tv") for m in found if m.get("poster_path") and m.get("overview")
+                     and not {10763, 10764, 10767} & set(m.get("genre_ids") or [])][:most]
+    return out
+
+
 # TMDB network names (lower case, no spaces) to the channel's own name; as YerliTv.kt CHANNELS.
 YERLI_CHANNELS = {
     "atv": "atv", "kanald": "Kanal D", "showtv": "Show TV", "startv": "Star TV",
@@ -1776,6 +1804,7 @@ def main():
     probe_sources()
     streaming, platform_soon = platforms(now)
     local = local_titles(now)
+    yerli = yerli_rows(now)
     dig = digital(now)
     streaming += digital_arrivals(dig, streaming, now.strftime("%Y-%m-%d"),
                                   (now - datetime.timedelta(days=30)).strftime("%Y-%m-%d"))
@@ -1784,7 +1813,7 @@ def main():
     except Exception as e:
         print("Netflix listesi alınamadı:", e)
         netflix_week, netflix = "", []
-    extra = netflix + playing + coming + history + streaming + platform_soon + local + dig + [c for films in by_genre.values() for c in films]
+    extra = netflix + playing + coming + history + streaming + platform_soon + local + dig + [c for row in yerli.values() for c in row] + [c for films in by_genre.values() for c in films]
     for c in extra:
         c["imdb_id"] = imdb_id_of(c)
     more = imdb_ratings(c["imdb_id"] for c in extra)
@@ -1838,6 +1867,8 @@ def main():
             for name, films in by_genre.items() if films
         ],
     }
+    for name, row in yerli.items():
+        out[name] = ready(row)
     # Netflix's own weekly list for Turkey. Not reached today: the last one stays while it is the newest.
     if netflix:
         out["netflix"] = [dict(full(c), place=c["place"], weeks=c["weeks"]) for c in netflix]

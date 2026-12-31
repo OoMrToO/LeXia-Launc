@@ -40,13 +40,19 @@ class ExploreActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var grid: LinearLayout
     private lateinit var countText: TextView
-    private lateinit var filterBar: LinearLayout
+    private lateinit var topMenu: TopMenu
+    /** "Süz" in the menu: only where the list can be narrowed. */
+    private lateinit var filterTool: View
+    /** The page's name and its choices, over the list; none where the showcase stands. */
+    private var header: View? = null
+    /** A ready choice of Filmler's ("cinema", "new", "top") or a platform (or [SOON]) of Platformlar's; "" all. */
+    private var quick = ""
     private val tr = Locale("tr", "TR")
     private var all: List<Pick> = emptyList()
 
     /** The tab: "movie" or "tv". */
     private var kind = "movie"
-    /** "Yerli TV": the series on Turkey's channels, by day (kind stays "tv"). */
+    /** "Yerli Diziler": the series on Turkey's channels, by day (kind stays "tv"). */
     private var channels = false
     /** "Platformlar": what came to Turkey's platforms and what is coming, all platforms together. */
     private var platformsTab = false
@@ -78,7 +84,6 @@ class ExploreActivity : Activity() {
     private var smart: Pair<String, List<Pick>>? = null
     /** Which lists each title came from (cinema, soon, platforms, local...). */
     private val sources = HashMap<String, MutableSet<String>>()
-    private lateinit var tabBar: LinearLayout
     private lateinit var stage: ExploreStage
     /** "Açılan afiş": the poster the remote rests on opens into its scene. */
     private var opener: OpenPoster? = null
@@ -112,6 +117,9 @@ class ExploreActivity : Activity() {
         @Volatile private var cache: Triple<Long, List<Pick>, Map<String, Set<String>>>? = null
         private val cacheLock = Any()
 
+        /** The daily list's own rows of Turkish series, ready when it reaches the TV (31 Aralık): "Yerli Diziler". */
+        internal val OWN = listOf("yerli_platform", "yerli_loved", "yerli_ended", "yerli_classic")
+
         internal fun parsed(ctx: android.content.Context): Pair<List<Pick>, Map<String, Set<String>>>? = synchronized(cacheLock) {
             val file = java.io.File(ctx.filesDir, "pick.json")
             val stamp = file.lastModified()
@@ -127,7 +135,7 @@ class ExploreActivity : Activity() {
                     from.getOrPut(p.key) { HashSet() }.add(name)
                 }
             }
-            for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "soon", "local", "history", "digital")) add(n)
+            for (n in listOf("picks", "platforms", "top10", "top10tv", "cinema", "soon", "local", "history", "digital") + OWN) add(n)
             val g = o.optJSONArray("genres")
             for (i in 0 until (g?.length() ?: 0)) {
                 val f = g!!.optJSONObject(i)?.optJSONArray("films") ?: continue
@@ -177,6 +185,14 @@ class ExploreActivity : Activity() {
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
+        internal const val EXTRA_TAB = "tab"
+
+        /** One of the menu's sections ([TopMenu.SECTIONS]). */
+        fun openTab(a: Activity, tab: String) {
+            a.startActivity(android.content.Intent(a, ExploreActivity::class.java).putExtra(EXTRA_TAB, tab))
+            a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
+        }
+
         /** Keşfet narrowed to one platform ("Netflix"): from the home screen's platform tiles. */
         fun openPlatform(a: Activity, name: String, series: Boolean) {
             a.startActivity(android.content.Intent(a, ExploreActivity::class.java).putExtra(EXTRA_WHERE, name).putExtra(EXTRA_SERIES, series))
@@ -185,7 +201,12 @@ class ExploreActivity : Activity() {
 
         private const val MAX = 30
         /** Narrowed ("Süz", a platform): posters in a row, and how many rows the screen shows at once. */
-        private const val GRID_COLS = 7
+        private const val GRID_COLS = 6
+        /** A poster: six stand side by side. */
+        private const val CARD_W = 275
+        /** The page's name and choices, down to the first posters. */
+        private const val HEADER = 158
+        private const val SOON = "soon"
         private const val GRID_NOW = 2
         /** The longest "Süz" waits for the titles' countries and languages. */
         private const val LEARN_MS = 15_000L
@@ -200,13 +221,13 @@ class ExploreActivity : Activity() {
         /** The tabs from left to right, as [currentTab] names them. */
         private val TABS = listOf("movie", "tv", "plat", "yerli")
         /** A wide (scene) card, in design units. */
-        private const val WIDE_W = 420
-        private const val WIDE_H = 236
+        private const val WIDE_W = 423
+        private const val WIDE_H = 238
         /** "Sahnelerden seç": a wider frame than the wide cards, the cinema's shape. */
         private const val SCENE_W = 520
         private const val SCENE_H = 236
         /** Room under the last row, for it to stand at the list's top as the others do ([RowPage]). */
-        private const val ROOM = 400
+        private const val ROOM = 320
     }
 
     override fun onDestroy() {
@@ -252,50 +273,45 @@ class ExploreActivity : Activity() {
             where = it
             if (intent.getBooleanExtra(EXTRA_SERIES, false)) kind = "tv"
         }
+        when (intent.getStringExtra(EXTRA_TAB)) {
+            "tv" -> kind = "tv"
+            "plat" -> platformsTab = true
+            "yerli" -> channels = true
+        }
         val m = ui.match
         val w = ui.wrap
 
-        val frame = Layers(this, Color.BLACK)
+        val frame = Layers(this, C.BG)
         frame.clipChildren = false
-        // Behind everything, the film's own picture; on top of the page, the showcase.
+        // The page's own ground: a little cold light from above, as the home screen's rows have.
+        val ground = View(this)
+        ground.background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(Color.parseColor("#1D2029"), Color.parseColor("#12141A"), C.BG)
+            setGradientCenter(0.6f, 0f)
+            gradientRadius = ui.uf(1150)
+        }
+        frame.addView(ground, ui.fl(m, m))
+        // Behind the page, the showcase's picture.
         stage = ExploreStage(this, ui, frame)
         stage.onPlay = { p -> Cinemas.play(this, p) }
         stage.onTrailer = { p -> TrailerActivity.find(this, p, stage.trailerAt()) }
         stage.onDetails = { p -> Passage.open(this, p, full = true) }
 
         val page = ui.vbox()
-        page.setPadding(ui.u(110), ui.u(46), ui.u(110), 0)
+        page.setPadding(0, ui.u(TopMenu.TOP + TopMenu.HIGH + 16), 0, 0)
         page.clipChildren = false
         page.clipToPadding = false
-        // Top bar: Keşfet · Filmler · Diziler, then Ara, Rastgele, Maraton; the count on the right.
-        val head = ui.hbox()
-        head.gravity = Gravity.CENTER_VERTICAL
-        head.clipChildren = false
-        head.clipToPadding = false
-        head.addView(ui.text("Keşfet", 34, C.TEXT, 800), ui.ll(w, w, right = 34))
-        tabBar = ui.hbox()
-        tabBar.clipChildren = false
-        tabBar.clipToPadding = false
-        tabBar.setPadding(ui.u(6), ui.u(8), ui.u(6), ui.u(8))
-        filterBar = ui.hbox()
-        filterBar.clipChildren = false
-        filterBar.clipToPadding = false
-        filterBar.gravity = Gravity.CENTER_VERTICAL
-        tabBar.addView(filterBar)
-        head.addView(tabBar, ui.ll(0, w, weight = 1f))
         countText = ui.text("", 20, C.TEXT2, 500)
-        head.addView(countText, ui.ll(w, w))
-        page.addView(head, ui.ll(m, w))
-
-        page.addView(stage.panel, ui.ll(m, ui.u(ExploreStage.BIG)))
+        page.addView(stage.panel, ui.ll(m, ui.u(ExploreStage.BIG), left = TopMenu.SIDE, right = TopMenu.SIDE))
 
         grid = ui.vbox()
         grid.clipChildren = false
         grid.clipToPadding = false
-        grid.setPadding(ui.u(20), ui.u(6), ui.u(20), ui.u(ROOM))
+        grid.setPadding(0, 0, 0, ui.u(ROOM))
         // The chosen row stands whole under the page's top (TV photo, 25 Kasım: rows stopped half cut), as high as
         // the first one does.
-        scroll = RowPage(this, ui.u(18))
+        scroll = RowPage(this, ui.u(6))
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         // A little room on top keeps the first row's lifted poster whole.
@@ -310,10 +326,19 @@ class ExploreActivity : Activity() {
         val rows = FrameLayout(this)
         rows.addView(scroll, ui.fl(m, m))
         clip.addView(rows, ui.fl(m, m))
-        page.addView(clip, ui.ll(m, 0, left = -20, right = -20, weight = 1f))
+        page.addView(clip, ui.ll(m, 0, weight = 1f))
         frame.addView(page, ui.fl(m, m))
+        frame.addView(menu(), topMenu.place())
         opener = OpenPoster(this, ui, rows, prefs, stage.web)
         setContentView(frame)
+        // Up at the menu or at the choices over the list: the showcase stands again, the list is at its beginning.
+        frame.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            if (now == null) return@addOnGlobalFocusChangeListener
+            if (topMenu.holds(now) || header != null && now.parent != null && generateSequence(now.parent) { it.parent }.any { it === header }) {
+                stage.enterShowcase()
+                if (!topMenu.holds(now)) scroll.post { if (now.isFocused) scroll.glideTo(0) }
+            }
+        }
         // The page paints its own black: the window's black under it was drawn again every frame.
         window.setBackgroundDrawable(null)
         later = LaterCards(frame)
@@ -329,7 +354,7 @@ class ExploreActivity : Activity() {
                 all = list
                 buildFilters()
                 show()
-                stage.buttons.getChildAt(0)?.requestFocus()
+                begin()
             }
         }.start()
         frame.alpha = 0f
@@ -339,6 +364,8 @@ class ExploreActivity : Activity() {
     private var seenChanges = MediaPlaybackStore.changes
     /** Titles marked "İzledim", for the posters. */
     private var watchedKeys: Set<String> = emptySet()
+    /** Titles in Listem: their posters have its mark. */
+    private var listedKeys: Set<String> = emptySet()
 
     override fun onResume() {
         super.onResume()
@@ -347,6 +374,7 @@ class ExploreActivity : Activity() {
         val watched = prefs.watched
         val marked = watched != watchedKeys
         watchedKeys = watched
+        listedKeys = prefs.watchlist.mapTo(HashSet()) { it.key }
         val played = MediaPlaybackStore.changes != seenChanges
         // The page stays as it is (the list of a filter, or only "İzledim" pressed): its posters alone say it.
         if (all.isNotEmpty() && ::grid.isInitialized && (if (played) filtering() else marked)) WatchMarks.dressAgain(ui, grid, playback, watched)
@@ -360,7 +388,7 @@ class ExploreActivity : Activity() {
                 show()
                 // The poster may not be built yet: the page is built on until it is.
                 val back = spot != null && later.until { FocusKeep.restore(this, spot) }
-                if (!back && focus != null) filterBar.findViewWithTag<View>("tab:" + currentTab())?.requestFocus()
+                if (!back && focus != null) topMenu.current?.requestFocus()
             }
         }
     }
@@ -457,7 +485,7 @@ class ExploreActivity : Activity() {
     /** Anything chosen under "Süz": the page is a grid then, not rows. */
     private fun filtering() = genre.isNotEmpty() || minScore > 0 || years.isNotEmpty() || sort.isNotEmpty() ||
         where.isNotEmpty() || length.isNotEmpty() || state.isNotEmpty() || smart != null ||
-        actor.isNotEmpty() || director.isNotEmpty() || language.isNotEmpty() || only4k
+        actor.isNotEmpty() || director.isNotEmpty() || language.isNotEmpty() || only4k || quick.isNotEmpty() && !platformsTab
 
     private fun ofKind(p: Pick) = (kind == "tv") == p.isSeries
 
@@ -481,7 +509,15 @@ class ExploreActivity : Activity() {
             (language.isEmpty() || TmdbDiscover.language(kind, p.id) == language) &&
             matchesLength(p) &&
             matchesState(p) &&
-            (!only4k || TrMarks.has4k(this, p))
+            (!only4k || TrMarks.has4k(this, p)) && matchesReady(p)
+
+    /** Filmler's ready choices: in cinemas, new in the last 90 days, this week's most watched. */
+    private fun matchesReady(p: Pick): Boolean = when (quick) {
+        "cinema" -> from(p, "cinema")
+        "new" -> (Episodes.daysUntil(maxOf(p.release, p.digital, p.added)) ?: 999) in -90..0
+        "top" -> from(p, if (kind == "tv") "top10tv" else "top10")
+        else -> true
+    }
 
     private fun matchesLength(p: Pick): Boolean = when (length) {
         "short" -> p.runtime in 1..90
@@ -512,106 +548,134 @@ class ExploreActivity : Activity() {
     }
 
     private fun buildFilters() {
-        filterBar.removeAllViews()
-        fun keepsShowcase(b: View) {
-            val style = b.onFocusChangeListener
-            b.setOnFocusChangeListener { v, f ->
-                style?.onFocusChange(v, f)
-                if (f) stage.enterShowcase()
+        topMenu.turn(currentTab())
+        filterTool.visibility = if (platformsTab || channels) View.GONE else View.VISIBLE
+    }
+
+    /** The menu along the top: Keşfet's own sections turn in place, the others are pages of their own. */
+    private fun menu(): View {
+        topMenu = TopMenu(this, ui, currentTab()) { id ->
+            when {
+                id !in TABS -> TopMenu.leave(this, id)
+                id != currentTab() || genrePage.isNotEmpty() || where.isNotEmpty() -> turnTo(id)
             }
         }
-        if (genrePage.isNotEmpty()) {
-            // A genre's page: the way back, and its name.
-            val back = ui.pill(if (genrePage.contains(':')) "‹   Keşfet" else "‹   Tüm türler", 58, 21)
-            back.setOnClickListener { openGenre("") }
-            keepsShowcase(back)
-            filterBar.addView(back)
-        }
-        // Filmler · Diziler · Yerli TV in one glass capsule; the open one a brighter glass, the
-        // chosen one white with dark words.
-        val tabs = ui.hbox()
-        tabs.clipChildren = false
-        tabs.clipToPadding = false
-        tabs.gravity = Gravity.CENTER_VERTICAL
-        tabs.setPadding(ui.u(6), ui.u(6), ui.u(6), ui.u(6))
-        tabs.background = ui.glass(Color.argb(34, 255, 255, 255), 32, 2, 0.8f)
-        filterBar.addView(tabs, ui.ll(ui.wrap, ui.wrap, right = 22))
-        fun tab(label: String, value: String) {
-            val open = currentTab() == value
-            val b = ui.text(label, 21, C.TEXT, 600)
-            b.gravity = Gravity.CENTER
-            b.isFocusable = true
-            b.isClickable = true
-            b.setPadding(ui.u(28), 0, ui.u(28), 0)
-            val on = ui.round(Color.WHITE, 26)
-            val lit = ui.round(Color.argb(60, 255, 255, 255), 26)
-            fun style(f: Boolean) {
-                b.background = if (f) on else if (open) lit else null
-                b.setTextColor(if (f) C.INK else if (open) C.TEXT else C.TEXT2)
-            }
-            style(false)
-            b.setOnFocusChangeListener { _, f ->
-                style(f)
-                ui.lift(b, f, 1.05f, 12)
-            }
-            b.setOnClickListener {
-                if (currentTab() == value) return@setOnClickListener
-                val way = TABS.indexOf(value).compareTo(TABS.indexOf(currentTab()))
-                channels = value == "yerli"
-                platformsTab = value == "plat"
-                kind = if (value == "tv" || value == "yerli") "tv" else "movie"
-                buildFilters()
-                TabFlow.turn(grid, way) { show() }
-                filterBar.findViewWithTag<View>("tab:$value")?.requestFocus()
-            }
-            b.tag = "tab:$value"
-            keepsShowcase(b)
-            tabs.addView(b, ui.ll(ui.wrap, ui.u(52)))
-        }
-        // Ara · Rastgele · Duvar · Maraton: round glass buttons; the name shows under the chosen one.
-        fun action(label: String, icon: Int, go: () -> Unit): View {
-            val cell = FrameLayout(this)
-            cell.clipChildren = false
-            cell.clipToPadding = false
-            cell.isFocusable = true
-            cell.isClickable = true
-            cell.contentDescription = label
-            val circle = FrameLayout(this)
-            val img = ImageView(this)
-            img.setImageResource(icon)
-            circle.addView(img, ui.fl(ui.u(26), ui.u(26), Gravity.CENTER))
-            cell.addView(circle, ui.fl(ui.u(60), ui.u(60)))
-            val name = ui.text(label, 16, C.TEXT, 600)
-            name.gravity = Gravity.CENTER
-            name.alpha = 0f
-            name.setShadowLayer(ui.uf(8), 0f, ui.uf(1), Color.argb(170, 0, 0, 0))
-            cell.addView(name, ui.fl(ui.u(140), ui.wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ui.u(68) })
-            val on = ui.round(Color.WHITE, 30)
-            val off = ui.glass(Color.argb(40, 255, 255, 255), 30, 2, 0.8f)
-            fun style(f: Boolean) {
-                circle.background = if (f) on else off
-                img.setColorFilter(if (f) C.INK else Color.WHITE)
-            }
-            style(false)
-            cell.setOnFocusChangeListener { _, f ->
-                style(f)
-                ui.lift(circle, f, 1.1f, 16)
-                name.animate().alpha(if (f) 1f else 0f).setDuration(if (f) 180 else 120).start()
-            }
-            cell.setOnClickListener { go() }
-            keepsShowcase(cell)
-            filterBar.addView(cell, ui.ll(ui.u(60), ui.u(60), left = 8, right = 8))
-            return cell
-        }
-        tab("Filmler", "movie")
-        tab("Diziler", "tv")
-        if (genrePage.isEmpty() && where.isEmpty()) tab("Platformlar", "plat")
-        if (genrePage.isEmpty() && where.isEmpty()) tab("Yerli TV", "yerli")
-        // Keşfet's top, quiet (21 Aralık, owner: "üst çubuk çok kalabalık"): the tabs, Ara, Süz and ⋯.
+        topMenu.tool(R.drawable.ic_search, "Ara") { SearchAll.ask(this, all) }
+        filterTool = topMenu.tool(R.drawable.ic_tune, "Süz") { openFilters() }
+        filterTool.tag = "act:suz"
         // Rastgele, Listelerim, Duvar and Maraton are under ⋯ (and the Menu key).
-        action("Ara", R.drawable.ic_search) { SearchAll.ask(this, all) }
-        action(if (filterCount() > 0) "Süz · ${filterCount()}" else "Süz", R.drawable.ic_tune) { openFilters() }.tag = "act:suz"
-        action("Daha fazla", R.drawable.ic_more) { openMoreMenu() }
+        topMenu.tool(R.drawable.ic_more, "Daha fazla") { openMoreMenu() }
+        val clock = RollingClock(this, ui, 27, 700, C.TEXT)
+        clock.use24 = prefs.clock24
+        topMenu.tools.addView(clock, ui.ll(ui.wrap, ui.wrap, left = 18))
+        return topMenu.view
+    }
+
+    private fun turnTo(value: String) {
+        val way = TABS.indexOf(value).compareTo(TABS.indexOf(currentTab()))
+        channels = value == "yerli"
+        platformsTab = value == "plat"
+        kind = if (value == "tv" || value == "yerli") "tv" else "movie"
+        genrePage = ""
+        where = ""
+        quick = ""
+        buildFilters()
+        TabFlow.turn(grid, way) { show() }
+        topMenu.current?.requestFocus()
+    }
+
+    /** Diziler and Yerli Diziler begin with a showcase; the pages that are lists to choose from, with their name and choices. */
+    private fun hasShowcase() = channels || kind == "tv" && !platformsTab && genrePage.isEmpty() && !filtering()
+
+    private fun showcase(list: List<Pick>, label: String) {
+        if (hasShowcase()) stage.feature(list, label)
+    }
+
+    /** Where the remote begins on a page: İzle of the showcase, else the first poster. */
+    private fun begin() {
+        if (hasShowcase() && stage.panel.isShown && stage.buttons.getChildAt(0)?.requestFocus() == true) return
+        for (i in 0 until grid.childCount) {
+            val v = grid.getChildAt(i)
+            if (v !== header && v is ViewGroup && FocusKeep.first(v)) return
+        }
+        topMenu.current?.requestFocus()
+    }
+
+    /** The page's name with what it holds ([countText]), and under it [left] and [right]: what it can be narrowed to. */
+    private fun addHeader(name: String, left: List<View>, right: List<View> = emptyList()) {
+        val box = FrameLayout(this)
+        box.clipChildren = false
+        box.clipToPadding = false
+        val line = ui.hbox()
+        line.gravity = Gravity.BOTTOM
+        line.addView(ui.heading(name), ui.ll(ui.wrap, ui.wrap))
+        (countText.parent as? ViewGroup)?.removeView(countText)
+        line.addView(countText, ui.ll(ui.wrap, ui.wrap, left = 14, bottom = 11))
+        box.addView(line, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.START).apply { leftMargin = ui.u(TopMenu.SIDE) })
+        fun row(views: List<View>): LinearLayout = ui.hbox().also { h ->
+            h.clipChildren = false
+            h.clipToPadding = false
+            views.forEach { v -> h.addView(v, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 10)) }
+        }
+        val top = ui.u(86)
+        if (left.isNotEmpty()) box.addView(row(left), ui.fl(ui.wrap, ui.u(HomeLook.CHIP), Gravity.TOP or Gravity.START).apply { setMargins(ui.u(TopMenu.SIDE), top, 0, 0) })
+        if (right.isNotEmpty()) box.addView(row(right), ui.fl(ui.wrap, ui.u(HomeLook.CHIP), Gravity.TOP or Gravity.END).apply { setMargins(0, top, ui.u(TopMenu.SIDE - 10), 0) })
+        grid.addView(box, 0, ui.ll(ui.match, ui.u(HEADER)))
+        header = box
+    }
+
+    /** Choosing [value] of the header's ready ones (again: all). */
+    private fun ready(label: String, value: String): TextView {
+        val b = HomeLook.chip(ui, label, quick == value)
+        b.tag = "quick:$value"
+        b.setOnClickListener {
+            if (quick == value) return@setOnClickListener
+            quick = value
+            show()
+            if (platformsTab) {
+                topMenu.current?.requestFocus()
+                wanted = "quick:$value"
+            } else header?.findViewWithTag<View>("quick:$value")?.requestFocus()
+        }
+        return b
+    }
+
+    private fun listHeader() {
+        val left = if (genrePage.isNotEmpty()) {
+            val back = HomeLook.chip(ui, if (kind == "tv") "‹  Diziler" else "‹  Filmler", false)
+            back.setOnClickListener { openGenre("") }
+            listOf(back)
+        } else buildList {
+            add(ready("Tümü", ""))
+            if (kind == "movie") add(ready("Sinemada", "cinema"))
+            add(ready("Yeni", "new"))
+            add(ready("Çok izlenen", "top"))
+            add(HomeLook.chip(ui, "4K", only4k).also { b ->
+                b.tag = "quick:4k"
+                b.setOnClickListener {
+                    only4k = !only4k
+                    show()
+                    header?.findViewWithTag<View>("quick:4k")?.requestFocus()
+                }
+            })
+        }
+        fun choice(name: String, value: String?, index: Int) = HomeLook.chip(ui, value ?: name, value != null, opens = true).also { b ->
+            b.tag = "chip:$index"
+            b.setOnClickListener { openFilter(index, reopen = false) }
+        }
+        val right = listOf(
+            choice("Tür", genre.takeIf { it.isNotEmpty() }?.split(",")?.joinToString(" + ", transform = ::genreWord), 0),
+            choice("Yıl", yearsName().takeIf { years.isNotEmpty() }, 3),
+            choice("Puan", "${minScore.toInt()}+".takeIf { minScore > 0 }, 4),
+            choice("Süre", lengthName().takeIf { length.isNotEmpty() }, 2),
+            choice("Sırala", sortName().takeIf { sort.isNotEmpty() }, 6)
+        )
+        addHeader(when {
+            genrePage.isNotEmpty() -> pageName()
+            where.isNotEmpty() -> where
+            kind == "tv" -> "Diziler"
+            else -> "Filmler"
+        }, left, right)
     }
 
     /**
@@ -619,7 +683,7 @@ class ExploreActivity : Activity() {
      * kept fresh from TMDB cannot follow (a person, 4K, what was watched, a ready-made search).
      */
     private fun ownRow(): OwnRows.Row? {
-        if (BuildConfig.TMDB_API_KEY.isBlank() || genrePage.isNotEmpty() || smart != null || searchTerm.isNotEmpty() || only4k) return null
+        if (BuildConfig.TMDB_API_KEY.isBlank() || genrePage.isNotEmpty() || smart != null || searchTerm.isNotEmpty() || only4k || quick.isNotEmpty()) return null
         if (actor.isNotEmpty() || director.isNotEmpty() || origin == "foreign" || state == "half" || state == "done") return null
         val land = country.ifEmpty { if (origin == "local") "TR" else "" }
         val row = OwnRows.Row(kind, genre, years, minScore.toInt(), length, where, land, if (land.isEmpty()) "" else countryName(land),
@@ -694,10 +758,10 @@ class ExploreActivity : Activity() {
         val bar = ui.hbox()
         bar.clipChildren = false
         bar.clipToPadding = false
-        bar.setPadding(ui.u(4), ui.u(8), ui.u(4), ui.u(8))
+        bar.setPadding(ui.u(TopMenu.SIDE), ui.u(4), ui.u(TopMenu.SIDE), ui.u(4))
         fun chip(value: String?, index: Int) {
             if (value == null) return
-            val b = ui.pill(value, 54, 20, primary = true)
+            val b = HomeLook.chip(ui, value, true, opens = true)
             b.tag = "chip:$index"
             b.setOnClickListener { if (index == 13) chooseSmart() else openFilter(index, reopen = false) }
             val style = b.onFocusChangeListener
@@ -705,14 +769,10 @@ class ExploreActivity : Activity() {
                 style?.onFocusChange(v, f)
                 if (f) stage.enterShowcase()
             }
-            bar.addView(b, ui.ll(ui.wrap, ui.u(54), right = 14))
+            bar.addView(b, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 10))
         }
-        chip(genre.takeIf { it.isNotEmpty() }?.split(",")?.joinToString(" + ", transform = ::genreWord), 0)
-        chip(yearsName().takeIf { years.isNotEmpty() }, 3)
-        chip("${minScore.toInt()}+ puan".takeIf { minScore > 0 }, 4)
-        chip(sortName().takeIf { sort.isNotEmpty() }, 6)
+        // (Tür, Yıl, Puan, Süre and Sırala show their choice in the header, [listHeader].)
         if (genrePage.isEmpty()) chip(where.takeIf { it.isNotEmpty() }, 1)
-        chip(lengthName().takeIf { length.isNotEmpty() }, 2)
         chip(stateName().takeIf { state.isNotEmpty() }, 5)
         chip(actor.takeIf { it.isNotEmpty() }, 9)
         chip(director.takeIf { it.isNotEmpty() }, 10)
@@ -723,7 +783,7 @@ class ExploreActivity : Activity() {
         chip(smart?.first, 13)
         ownRow()?.let { row ->
             val there = row in prefs.ownRows.values
-            val add = ui.pill(if (there) "Ana ekranda" else "Ana ekrana ekle", 54, 20)
+            val add = HomeLook.chip(ui, if (there) "Ana ekranda" else "Ana ekrana ekle", false)
             add.tag = "chip:home"
             add.setOnClickListener { addOwnRow(row) }
             val own = add.onFocusChangeListener
@@ -731,23 +791,23 @@ class ExploreActivity : Activity() {
                 own?.onFocusChange(v, f)
                 if (f) stage.enterShowcase()
             }
-            bar.addView(add, ui.ll(ui.wrap, ui.u(54), right = 14))
+            bar.addView(add, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 10))
         }
-        val clear = ui.pill("Temizle", 54, 20)
+        val clear = HomeLook.chip(ui, "Temizle", false)
         clear.tag = "chip:clear"
         clear.setOnClickListener {
             genre = ""; minScore = 0.0; years = ""; sort = ""; if (genrePage.isEmpty()) where = ""; length = ""; state = ""; smart = null; searchTerm = ""; origin = ""; country = ""
-            actor = ""; director = ""; language = ""; only4k = false
+            actor = ""; director = ""; language = ""; only4k = false; quick = ""
             buildFilters()
             show()
-            filterBar.findViewWithTag<View>("tab:${currentTab()}")?.requestFocus()
+            topMenu.current?.requestFocus()
         }
         val style = clear.onFocusChangeListener
         clear.setOnFocusChangeListener { v, f ->
             style?.onFocusChange(v, f)
             if (f) stage.enterShowcase()
         }
-        bar.addView(clear, ui.ll(ui.wrap, ui.u(54), right = 14))
+        bar.addView(clear, ui.ll(ui.wrap, ui.u(HomeLook.CHIP), right = 10))
         val holder = GlideRow(this)
         holder.isHorizontalScrollBarEnabled = false
         holder.clipChildren = false
@@ -839,7 +899,7 @@ class ExploreActivity : Activity() {
             buildFilters()
             show()
             if (reopen) openFilters()
-            else (chips?.findViewWithTag<View>("chip:$i") ?: filterBar.findViewWithTag<View>("act:suz"))?.requestFocus()
+            else (chips?.findViewWithTag<View>("chip:$i") ?: header?.findViewWithTag<View>("chip:$i") ?: filterTool)?.requestFocus()
         }
         run {
             when (i) {
@@ -1093,6 +1153,8 @@ class ExploreActivity : Activity() {
         row = null
         more = null
         grid.removeAllViews()
+        header = null
+        if (!hasShowcase()) stage.feature(emptyList(), "")
         if (!channels) {
             tvLine.clear()
             tvChannel.clear()
@@ -1105,6 +1167,7 @@ class ExploreActivity : Activity() {
             showPlatforms()
             return
         }
+        if (!hasShowcase()) listHeader()
         addChips()
         if (!filtering()) {
             showRows()
@@ -1117,8 +1180,6 @@ class ExploreActivity : Activity() {
         tmdbBusy = false
         tmdbDone = smart != null || !askTmdb()
         if (!tmdbDone) fetchTmdb(gen)
-        stage.feature(found.filter { it.imdb >= 6.5 }.take(6).ifEmpty { found.take(6) },
-            if (where.isNotEmpty() && genre.isEmpty() && years.isEmpty() && minScore <= 0) capitals("${TrailerActivity.locative(where)} yeni") else "SEÇİMİNE GÖRE")
         if (found.isEmpty()) {
             if (!tmdbDone) {
                 countText.text = "Aranıyor…"
@@ -1126,7 +1187,7 @@ class ExploreActivity : Activity() {
             }
             countText.text = "Bu seçimde yapım yok"
             val hint = ui.text("Süz'deki seçimlerden birini gevşet.", 24, C.TEXT2, 400)
-            grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = 10))
+            grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = TopMenu.SIDE))
             return
         }
         addMore()
@@ -1183,7 +1244,7 @@ class ExploreActivity : Activity() {
         buildFilters()
         show()
         scroll.scrollTo(0, 0)
-        stage.buttons.getChildAt(0)?.requestFocus()
+        begin()
     }
 
     /** What the showcase turns through: new and much-liked ones with a picture, the best first. */
@@ -1253,7 +1314,7 @@ class ExploreActivity : Activity() {
         val name = pageName()
         countText.text = if (sub) "$name  ·  ${mine.size} $noun" else "${mine.size} $noun"
         val today = mine.filter { (days(it) ?: 1) <= 0 || days(it) == null }
-        stage.feature(showcaseOf(today, mine), if (sub) capitals(name) else "ÖNE ÇIKANLAR")
+        showcase(showcaseOf(today, mine), "ÖNE ÇIKAN DİZİLER")
         // "Kaldığın yerden" lives on the home screen and in Kütüphanem; Keşfet is for finding new things (13 Aralık).
         // Order (13 Aralık, owner's choice): the week's most watched first, then what is new and
         // coming on streaming in one row; platform arrivals live in the Platformlar tab.
@@ -1403,10 +1464,82 @@ class ExploreActivity : Activity() {
                 "Liste her gün yenilenir; biraz sonra yeniden bak."), ui.ll(ui.match, ui.wrap, top = 40))
             return
         }
-        countText.text = "${chosen.size} platform  ·  son 30 günde ${all.size} yapım"
-        stage.feature(all.filter { it.backdrop.isNotEmpty() }.take(6).ifEmpty { all.take(6) }, "PLATFORMLARA YENİ GELENLER")
+        platformHeader(chosen.map { it.first }, soon.isNotEmpty())
+        countText.text = "Son 30 günde ${all.size} yapım"
+        if (quick.isNotEmpty()) {
+            // One platform's (or what is coming), all of it as posters.
+            val list = if (quick == SOON) soon.filterNot(hidden) else byPlatform.firstOrNull { it.first == quick }?.second.orEmpty().filterNot(hidden)
+            countText.text = if (quick == SOON) "Önümüzdeki günlerde" else "Son 30 günde gelenler"
+            for (p in list) tvLine[seenKey(p)] = if (quick == SOON) PlatformMonthActivity.line(p) else platformArrivalLine(p)
+            cardsFrom = grid.childCount
+            found = list.distinctBy { seenKey(it) }
+            local = found
+            tmdbDone = true
+            tmdbBusy = false
+            val note = countText.text
+            if (found.isNotEmpty()) addMore()
+            countText.text = note
+            return
+        }
         lazily { platformRows(chosen, soon.filterNot(hidden), all, hidden) }
     }
+
+    /** Platformlar's name and its platforms, each with its real logo. */
+    private fun platformHeader(names: List<String>, coming: Boolean) {
+        val held = grid.findFocus() != null
+        val left = ArrayList<View>()
+        left.add(ready("Tümü", ""))
+        for (n in names.take(9)) left.add(platformChip(n))
+        addHeader("Platformlarda yeni", left, if (coming) listOf(ready("Yakında", SOON)) else emptyList())
+        if ((held || wanted.isNotEmpty()) && (currentFocus == null || topMenu.holds(currentFocus) || held)) header?.findViewWithTag<View>("quick:$quick")?.requestFocus()
+        wanted = ""
+    }
+
+    /** A platform's chip: its logo in its own colours, dark on lime while chosen or on white under the remote. */
+    private fun platformChip(name: String): View {
+        val on = quick == name
+        val b = FrameLayout(this)
+        b.isFocusable = true
+        b.isClickable = true
+        b.contentDescription = name
+        b.tag = "quick:$name"
+        val word = ui.text(name, 19, C.TEXT, 700)
+        word.maxLines = 1
+        b.addView(word, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
+        val logo = ImageView(this)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        logo.adjustViewBounds = true
+        logo.maxHeight = ui.u(24)
+        logo.maxWidth = ui.u(104)
+        logo.visibility = View.GONE
+        b.addView(logo, ui.fl(ui.wrap, ui.wrap, Gravity.CENTER))
+        b.setPadding(ui.u(21), 0, ui.u(21), 0)
+        val white = ui.round(Color.WHITE, HomeLook.CHIP / 2)
+        val rest = if (on) ui.round(C.LIME, HomeLook.CHIP / 2) else ui.round(C.BUTTON, HomeLook.CHIP / 2, 1, C.LINE)
+        fun style(f: Boolean) {
+            b.background = if (f) white else rest
+            word.setTextColor(if (f) C.INK else if (on) C.ON_LIME else C.TEXT)
+            if (f || on) logo.setColorFilter(if (f) C.INK else C.ON_LIME, android.graphics.PorterDuff.Mode.SRC_IN) else logo.clearColorFilter()
+        }
+        style(false)
+        PlatformMark.into(this, name, logo) { word.visibility = View.GONE }
+        b.setOnFocusChangeListener { v, f ->
+            style(f)
+            ui.lift(v, f, D.GROW_ROW, 12)
+        }
+        b.setOnClickListener {
+            if (quick == name) return@setOnClickListener
+            quick = name
+            show()
+            // The page is laid out again a moment later: the remote waits on its section.
+            topMenu.current?.requestFocus()
+            wanted = "quick:$name"
+        }
+        return b
+    }
+
+    /** The chip that takes the remote once the platforms are read again. */
+    private var wanted = ""
 
     private fun platformRows(chosen: List<Pair<String, List<Pick>>>, soon: List<Pick>, all: List<Pick>, hidden: (Pick) -> Boolean) {
         val week = all.filter { (Episodes.daysUntil(it.added) ?: 1) in -6..0 }
@@ -1424,7 +1557,7 @@ class ExploreActivity : Activity() {
     // ---------- Yerli TV ----------
 
     /**
-     * The "Yerli TV" tab: what is kept shows at once; TMDB is asked again when it is old. Without
+     * The "Yerli Diziler" tab: what is kept shows at once; TMDB is asked again when it is old. Without
      * anything kept, the page waits for TMDB and, if it cannot be reached, offers "Tekrar dene".
      */
     private fun showChannels() {
@@ -1433,8 +1566,8 @@ class ExploreActivity : Activity() {
         val inMemory = YerliTv.shows
         if (inMemory.isNotEmpty()) drawChannels(inMemory)
         else if (BuildConfig.TMDB_API_KEY.isBlank()) {
-            countText.text = ""
-            grid.addView(ui.emptyState(R.drawable.ic_tv, "Yerli diziler bu sürümde yok", "Bu sürümde TMDB anahtarı bulunmuyor."), ui.ll(ui.match, ui.wrap, top = 40))
+            // No day by day here: the list's own series.
+            drawChannels(emptyList())
             return
         } else {
             countText.text = "Yayın akışı hazırlanıyor…"
@@ -1456,12 +1589,13 @@ class ExploreActivity : Activity() {
                 // Something is already on the page: the new dates are used the next time (the remote keeps its place).
                 if (kept.isNotEmpty()) return@runOnUiThread
                 grid.removeAllViews()
-                if (fresh == null) {
+                if (fresh == null && all.none { it.isSeries && isTurkish(it) }) {
+                    stage.feature(emptyList(), "")
                     countText.text = ""
                     val e = ui.offlineState({ show() })
                     grid.addView(e, ui.ll(ui.match, ui.wrap, top = 40))
                     (e.tag as? View)?.requestFocus()
-                } else drawChannels(fresh)
+                } else drawChannels(fresh.orEmpty())
             }
         }.start()
     }
@@ -1471,12 +1605,8 @@ class ExploreActivity : Activity() {
         tvChannel.clear()
         val hidden = prefs.disliked.keys
         val shows = list.filter { !Remote.isHidden(it.pick) && it.pick.key !in hidden }
-        if (shows.isEmpty()) {
-            countText.text = ""
-            grid.addView(ui.emptyState(R.drawable.ic_tv, "Bu hafta yerli dizi görünmüyor", "Kanallarda bu hafta yayınlanan bir dizi bulunamadı; biraz sonra yeniden bak."), ui.ll(ui.match, ui.wrap, top = 40))
-            return
-        }
-        countText.text = "${shows.size} yerli dizi"
+        // Between two seasons no channel may have one: the other rows still stand.
+        countText.text = if (shows.isEmpty()) "" else "Bu hafta kanallarda ${shows.size} dizi"
         fun ep(n: Episodes.Next?) = n?.takeIf { it.episode > 0 }?.let { if (it.season > 1) "${it.season}. sezon ${it.episode}. bölüm" else "${it.episode}. bölüm" }
         fun line(s: YerliTv.Show, n: Episodes.Next?): String {
             val bits = arrayListOf(s.channel)
@@ -1497,20 +1627,30 @@ class ExploreActivity : Activity() {
         val upcoming = { s: YerliTv.Show -> s.next?.takeIf { (daysOf(it) ?: -1) >= 0 } }
         val aired = { s: YerliTv.Show -> s.last?.takeIf { (daysOf(it) ?: 1) <= 0 } }
         val tonight = shows.filter { daysOf(upcoming(it)) == 0 || daysOf(aired(it)) == 0 }
-        stage.feature(tonight.ifEmpty { shows }.take(6).map { it.pick }, if (tonight.isNotEmpty()) "BU AKŞAM EKRANDA" else "YERLİ TV")
+        showcase(tonight.ifEmpty { shows }.take(6).map { it.pick }, if (tonight.isNotEmpty()) "BU AKŞAM KANALLARDA" else "YERLİ DİZİLER")
 
         val listed = prefs.watchlist.filter { it.isSeries }.map { it.id }.toSet()
         val mine = shows.filter { it.pick.id in listed }
         // Followed ones: the coming episode, or the one that aired, nearest first.
         addRow("Takip ettiklerin", mine.sortedBy { daysOf(upcoming(it)) ?: (7 - (daysOf(aired(it)) ?: -7)) }
             .map { mark(it, upcoming(it) ?: aired(it)) }, style = Style.WIDE)
-        addRow("Bu akşam ekranda", tonight.map { mark(it, if (daysOf(upcoming(it)) == 0) upcoming(it) else aired(it)) }, style = Style.WIDE)
-        addRow("Bu hafta yayınlananlar", shows.filter { (daysOf(aired(it)) ?: 1) in -7..-1 }
+        addRow("Bu akşam kanallarda", tonight.map { mark(it, if (daysOf(upcoming(it)) == 0) upcoming(it) else aired(it)) }, style = Style.WIDE)
+        // Not only what is on a channel now (31 Aralık, kullanıcı: "orda sadece tvde dönen diziler oluyor").
+        val ours = all.filter { it.isSeries && isTurkish(it) }
+        addRow("Platformlardaki yerli diziler", newestFirst(ours.filter { from(it, "yerli_platform") || platformsOf(it).isNotEmpty() }),
+            more = { TmdbDiscover.yerli(TmdbDiscover.Yerli.PLATFORM, it) })
+        addRow("En sevilen yerli diziler", ours.filter { from(it, "yerli_loved") || it.imdb >= 7.5 }.sortedByDescending { it.imdb },
+            more = { TmdbDiscover.yerli(TmdbDiscover.Yerli.LOVED, it) })
+        addRow("Bu hafta kanallarda yayınlananlar", shows.filter { (daysOf(aired(it)) ?: 1) in -7..-1 }
             .sortedByDescending { daysOf(aired(it)) ?: -99 }.map { mark(it, aired(it)) }, style = Style.WIDE)
         addRow("Yeni başlayanlar", shows.filter { s -> Episodes.daysUntil(s.firstAir)?.let { it in -45..14 } == true }
             .sortedBy { it.firstAir }.reversed().map { mark(it, upcoming(it) ?: aired(it)) })
         addRow("Final yapacaklar", shows.filter { upcoming(it)?.kind == "finale" }.sortedBy { daysOf(upcoming(it)) }
             .map { mark(it, upcoming(it)) })
+        addRow("Baştan sona izle: biten yerli diziler", newestFirst(ours.filter { from(it, "yerli_ended") || it.whole }),
+            more = { TmdbDiscover.yerli(TmdbDiscover.Yerli.ENDED, it) })
+        addRow("Unutulmayan yerli diziler", ours.filter { from(it, "yerli_classic") || yearOf(it) in 1..2012 }.sortedByDescending { it.imdb },
+            more = { TmdbDiscover.yerli(TmdbDiscover.Yerli.CLASSIC, it) })
         // The week ahead, day by day: a weekly series airs on the weekday of its next (or last) episode.
         val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Istanbul"), tr)
         for (offset in 1..6) {
@@ -1541,7 +1681,7 @@ class ExploreActivity : Activity() {
                 val line = ui.posterRow()
                 line.clipChildren = false
                 line.clipToPadding = false
-                line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+                line.setPadding(ui.u(TopMenu.SIDE), ui.u(10), ui.u(TopMenu.SIDE), ui.u(10))
                 // As the platforms: dark glass, the channel app's own TV banner (or icon) in the middle.
                 for ((name, entry) in found) {
                     val col = ui.vbox()
@@ -1597,12 +1737,12 @@ class ExploreActivity : Activity() {
                 hs.addView(line)
                 grid.addView(hs, ui.ll(ui.match, ui.wrap, bottom = 34))
                 val hint = ui.text("Kanallar bölümleri yayından sonra kendi uygulamalarına koyar.", 18, C.TEXT3, 400)
-                grid.addView(hint, ui.ll(ui.wrap, ui.wrap, left = 6, bottom = 40))
+                grid.addView(hint, ui.ll(ui.wrap, ui.wrap, left = TopMenu.SIDE, bottom = 40))
             }
         }.start()
     }
 
-    /** The channel's name in its colour, on a card of the "Yerli TV" tab. */
+    /** The channel's name in its colour, on a card of the "Yerli Diziler" tab. */
     private fun channelBadge(box: FrameLayout, p: Pick) {
         val name = tvChannel[seenKey(p)] ?: return
         val t = ui.text(name, 15, Color.WHITE, 800)
@@ -1617,8 +1757,8 @@ class ExploreActivity : Activity() {
 
     /** Small spaced capitals over a row, as on the film page: the titles never compete with the posters. */
     private fun addRowTitle(title: String): View {
-        val label = ui.label(capitals(title).replace("IMDB", "IMDb"))
-        grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 12, bottom = 18, left = 4))
+        val label = ui.heading(title, 38)
+        grid.addView(label, ui.ll(ui.wrap, ui.wrap, top = 14, bottom = 8, left = TopMenu.SIDE))
         return label
     }
 
@@ -1648,17 +1788,17 @@ class ExploreActivity : Activity() {
         val label = addRowTitle(title)
         var rank = 0
         fun make(p: Pick): View = when (style) {
-            Style.WIDE -> if (p.backdrop.isNotEmpty()) wideCard(p) else card(p)
-            Style.ARRIVAL -> if (p.backdrop.isNotEmpty()) wideCard(p, platformArrivalLine(p)) else card(p, platformArrivalLine(p))
-            Style.DIGITAL -> if (p.backdrop.isNotEmpty()) wideCard(p, digitalReleaseLine(p)) else card(p, digitalReleaseLine(p))
-            Style.SOON -> if (p.backdrop.isNotEmpty()) wideCard(p, PlatformMonthActivity.line(p)) else card(p, PlatformMonthActivity.line(p))
-            Style.RANK -> rankCard(p, ++rank)
+            Style.WIDE -> wideCard(p)
+            Style.ARRIVAL -> card(p, platformArrivalLine(p))
+            Style.DIGITAL -> card(p, digitalReleaseLine(p))
+            Style.SOON -> card(p, PlatformMonthActivity.line(p))
+            Style.RANK -> card(p, rank = ++rank)
             Style.POSTER -> card(p)
         }
         val line = ui.posterRow()
         line.clipChildren = false
         line.clipToPadding = false
-        line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+        line.setPadding(ui.u(TopMenu.SIDE), ui.u(10), ui.u(TopMenu.SIDE), ui.u(10))
         // ◀/▶ stay in the row: the next card, and at the row's end the last one keeps the remote.
         // Left to Android, ▶ in the Top 10 row (the number before each poster) fell to the row below.
         line.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
@@ -1675,9 +1815,9 @@ class ExploreActivity : Activity() {
         val seen = HashSet<String>()
         val start = unique.take(20)
         start.forEach { p -> seen.add(seenKey(p)); pageSeen?.add(seenKey(p)) }
-        // "Yerli TV": a show's line changes from row to row, so its card is made with its row.
+        // "Yerli Diziler": a show's line changes from row to row, so its card is made with its row.
         if (channels) start.forEach { line.addView(make(it)) }
-        else if (start.isNotEmpty()) fill(line, when (style) { Style.POSTER -> 228; Style.RANK -> 300; else -> WIDE_W + 28 }, start.map { p -> { make(p) } })
+        else if (start.isNotEmpty()) fill(line, (if (style == Style.WIDE) WIDE_W else CARD_W) + 20, start.map { p -> { make(p) } })
         val page0 = pageSeen
         fun newOnes(next: List<Pick>) = next.filter {
             val k = seenKey(it)
@@ -1816,7 +1956,8 @@ class ExploreActivity : Activity() {
     private fun newLine(): LinearLayout = ui.posterRow().also {
         it.clipChildren = false
         it.clipToPadding = false
-        grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
+        it.setPadding(ui.u(TopMenu.SIDE), ui.u(10), ui.u(TopMenu.SIDE - 20), 0)
+        grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 26))
         row = it
     }
 
@@ -1866,7 +2007,7 @@ class ExploreActivity : Activity() {
      * (TV, 2 Aralık: "Disney+ 2020'ler" found 10 titles). Not for a search, a mood, a country or
      * yerli/yabancı, which TMDB does not know in the same way.
      */
-    private fun askTmdb(): Boolean = BuildConfig.TMDB_API_KEY.isNotBlank() && searchTerm.isEmpty() &&
+    private fun askTmdb(): Boolean = quick.isEmpty() && BuildConfig.TMDB_API_KEY.isNotBlank() && searchTerm.isEmpty() &&
         origin.isEmpty() && country.isEmpty() && !genrePage.startsWith(MOOD) &&
         (genre.isNotEmpty() || years.isNotEmpty() || minScore > 0 || where.isNotEmpty() || genrePage.isNotEmpty() || length.isNotEmpty())
 
@@ -1912,7 +2053,6 @@ class ExploreActivity : Activity() {
         } == true
         if (!onCards && !andShow) {
             // Laid out again, in order, with TMDB's among them (the first page comes in a moment).
-            val wasEmpty = found.isEmpty()
             found = ordered(found + fresh)
             later.clear()
             rowsWait = false
@@ -1920,7 +2060,6 @@ class ExploreActivity : Activity() {
             shown = 0
             row = null
             more = null
-            if (wasEmpty && found.isNotEmpty()) stage.feature(found.take(6), "SEÇİMİNE GÖRE")
             if (found.isEmpty()) {
                 if (tmdbOffline) {
                     // No internet is not "nothing fits": say so and offer "Tekrar dene".
@@ -1932,7 +2071,7 @@ class ExploreActivity : Activity() {
                 }
                 countText.text = "Bu seçimde yapım yok"
                 val hint = ui.text("Süz'deki seçimlerden birini gevşet.", 24, C.TEXT2, 400)
-                grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = 10))
+                grid.addView(hint, ui.ll(ui.wrap, ui.wrap, top = 40, left = TopMenu.SIDE))
                 return
             }
             addMore()
@@ -1946,7 +2085,7 @@ class ExploreActivity : Activity() {
     }
 
     private fun moreCard(n: Int, wide: Boolean = false): View {
-        val cw = if (wide) WIDE_W else 200
+        val cw = if (wide) WIDE_W else CARD_W
         val ch = if (wide) WIDE_H else cw * 3 / 2
         val col = ui.vbox()
         col.clipChildren = false
@@ -1971,7 +2110,7 @@ class ExploreActivity : Activity() {
         }
         box.setOnClickListener { addMore() }
         col.addView(box, ui.ll(ui.u(cw), ui.u(ch)))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = box
         return col
     }
@@ -1997,8 +2136,8 @@ class ExploreActivity : Activity() {
         }
     }
 
-    private fun card(p: Pick, subtitle: String? = null): View {
-        val cw = 200
+    private fun card(p: Pick, subtitle: String? = null, rank: Int = 0): View {
+        val cw = CARD_W
         val col = ui.vbox()
         col.clipChildren = false
         val poster = FrameLayout(this)
@@ -2010,38 +2149,30 @@ class ExploreActivity : Activity() {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         poster.addView(img, ui.fl(ui.match, ui.match))
         loadInto(img, "w342", p.poster, cw)
-        val seen = WatchMarks.dress(ui, poster, p, playback, watchedKeys, topFree = !tvChannel.containsKey(seenKey(p)))
+        val onAir = tvChannel.containsKey(seenKey(p))
+        if (!onAir) Badges.score(ui, poster, p)
+        val rises = p.id > 0 && "${p.kind}:${p.id}" in TmdbDiscover.rising
+        val listed = p.key in listedKeys
+        val seen = WatchMarks.dress(ui, poster, p, playback, watchedKeys, topFree = !listed && !rises, inset = RankMark.over(rank))
         val fx = Fx.decorate(ui, poster, D.CARD)
-        // The whole name on two lines, not sliding inside the poster's width (TV photo, 16 Aralık:
-        // "Hayatımın En Kötü Günü" slid as "n Kötü Günü", cut on both sides).
-        val title = ui.text(p.title, 19, C.TEXT2, 500)
-        title.maxLines = 2
+        val title = ui.text(p.title, 20, C.TEXT, 800)
+        title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
-        val bits = ArrayList<String>()
         val d = days(p)
-        if (d != null && d > 0) {
-            // Not out yet: when, instead of the score.
-            bits.add(dateText(p))
-        } else {
-            val tmdb = TmdbDiscover.score["${p.kind}:${p.id}"]
-            if (p.imdb > 0) bits.add(String.format(tr, "IMDb %.1f", p.imdb))
-            else if (tmdb != null && tmdb > 0) bits.add(String.format(tr, "TMDB %.1f", tmdb))
-            when {
-                from(p, "cinema") -> bits.add("Sinemada")
-                // "18 Aralık", without "'ta çıktı": beside the score it fell to a line of its own (TV photo, 22 Aralık).
-                d != null && d >= -30 -> bits.add(dateText(p).substringBefore("'").removeSuffix(" çıktı"))
-                p.year.isNotEmpty() -> bits.add(p.year)
-            }
+        // Not out yet, or just out: when. Else what it is.
+        val line = when {
+            d != null && d > 0 -> dateText(p)
+            from(p, "cinema") -> "Sinemada" + (if (p.runtime > 0) "  ·  " + lengthText(p.runtime) else "")
+            else -> Badges.facts(p)
         }
-        val sub = ui.text(subtitle ?: tvLine[seenKey(p)] ?: bits.joinToString("  ·  "), 16, C.TEXT3, 500)
-        sub.maxLines = 2
+        val sub = ui.text(subtitle ?: tvLine[seenKey(p)] ?: line, 17, C.TEXT2, 500)
+        sub.maxLines = 1
         sub.ellipsize = TextUtils.TruncateAt.END
         channelBadge(poster, p)
-        if (!seen) ui.risingBadge(poster, p, if (tvChannel.containsKey(seenKey(p))) Gravity.TOP or Gravity.END else Gravity.TOP or Gravity.START)
+        if (!seen) if (rises) ui.risingBadge(poster, p, Gravity.TOP or Gravity.END) else if (listed) Badges.corner(ui, poster, R.drawable.ic_bookmark_on, C.LIME)
         poster.setOnFocusChangeListener { _, f ->
-            ui.lift(poster, f, 1.08f, 30)
+            ui.lift(poster, f, 1.05f, 30)
             fx(f)
-            title.setTextColor(if (f) C.TEXT else C.TEXT2)
             if (f) {
                 stage.focusOn(p)
                 opener?.rest(poster, p)
@@ -2051,9 +2182,8 @@ class ExploreActivity : Activity() {
         poster.setOnClickListener { DetailActivity.grow(this, p, opener?.open ?: poster, DetailActivity.rowAround(poster)) }
         onHold(poster, p)
         col.addView(poster, ui.ll(ui.u(cw), ui.u(cw * 3 / 2)))
-        col.addView(title, ui.ll(ui.u(cw), ui.wrap, top = 12))
-        col.addView(sub, ui.ll(ui.u(cw), ui.wrap, top = 2))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        Badges.caption(ui, col, cw, title, sub, rank)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = poster
         return col
     }
@@ -2092,7 +2222,8 @@ class ExploreActivity : Activity() {
         val img = ImageView(this)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         box.addView(img, ui.fl(ui.match, ui.match))
-        loadInto(img, "w780", p.backdrop, WIDE_W)
+        // (One without a scene has its poster there: a row's cards are of one size.)
+        if (p.backdrop.isNotEmpty()) loadInto(img, "w780", p.backdrop, WIDE_W) else loadInto(img, "w500", p.poster, WIDE_W)
         val shade = View(this)
         shade.background = ui.gradient(GradientDrawable.Orientation.BOTTOM_TOP, Color.argb(200, 0, 0, 0), Color.TRANSPARENT)
         box.addView(shade, ui.fl(ui.match, ui.u(130), Gravity.BOTTOM))
@@ -2126,7 +2257,7 @@ class ExploreActivity : Activity() {
         sub.maxLines = 2
         sub.ellipsize = TextUtils.TruncateAt.END
         box.setOnFocusChangeListener { _, f ->
-            ui.lift(box, f, 1.06f, 30)
+            ui.lift(box, f, 1.045f, 30)
             fx(f)
             sub.setTextColor(if (f) C.TEXT2 else C.TEXT3)
             if (f) {
@@ -2139,7 +2270,7 @@ class ExploreActivity : Activity() {
         onHold(box, p)
         col.addView(box, ui.ll(ui.u(WIDE_W), ui.u(WIDE_H)))
         col.addView(sub, ui.ll(ui.u(WIDE_W), ui.wrap, top = 12))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = box
         return col
     }
@@ -2192,135 +2323,6 @@ class ExploreActivity : Activity() {
         return bits.joinToString("  ·  ")
     }
 
-    /**
-     * "En çok izlenenler": its place as a big number, the poster leaning on it. At rest a thin
-     * outline over a faint fill; chosen, it fills from the bottom up in the film's own colour, glows
-     * and a band of light passes over it once. The numbers rise into place one by one as the row
-     * comes; a held direction key skips the show (nothing slows the remote).
-     */
-    private fun rankCard(p: Pick, n: Int): View {
-        val col = ui.vbox()
-        col.clipChildren = false
-        val stageBox = FrameLayout(this)
-        stageBox.clipChildren = false
-        val outline = ui.outline(n.toString(), 250, Color.argb(150, 255, 255, 255), 3)
-        // A faint fill at rest (white, fading down), the film's colour once chosen.
-        val fill = ui.text(n.toString(), 250, Color.WHITE, 800)
-        for (t in listOf(outline, fill)) {
-            t.includeFontPadding = false
-            t.letterSpacing = -0.06f
-        }
-        fun restFill() {
-            val h = ((fill.height - fill.paddingTop - fill.paddingBottom).takeIf { it > 0 } ?: fill.lineHeight).toFloat()
-            fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
-                Color.argb(46, 255, 255, 255), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
-            fill.setShadowLayer(0f, 0f, 0f, 0)
-            fill.clipBounds = null
-            fill.setLayerType(View.LAYER_TYPE_NONE, null)
-            fill.invalidate()
-        }
-        // Room for the glow inside the view itself, taken back outside: it is one picture while the number fills.
-        val room = ui.u(34)
-        fill.setPadding(room, room, room, room)
-        // Its foot level with the poster's (the title and score lines are below the poster).
-        val numberLp = ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START)
-        numberLp.setMargins(-room, -room, -room, ui.u(48) - room)
-        stageBox.addView(fill, numberLp)
-        stageBox.addView(outline, ui.fl(ui.wrap, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(48) })
-        fill.post { restFill() }
-        val view = card(p)
-        val poster = view.tag as FrameLayout
-        stageBox.addView(view, ui.fl(ui.wrap, ui.wrap, Gravity.TOP or Gravity.END))
-        // The number's foot stays level with the poster's however many lines the name below takes.
-        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val below = view.height - poster.bottom
-            if (below <= 0) return@addOnLayoutChangeListener
-            for (d in listOf(fill, outline)) {
-                val lp = d.layoutParams as FrameLayout.LayoutParams
-                val foot = below - d.paddingBottom
-                if (lp.bottomMargin != foot) {
-                    lp.bottomMargin = foot
-                    d.post { d.layoutParams = lp }
-                }
-            }
-        }
-        var filling: android.animation.ValueAnimator? = null
-        /** The film's colour from its poster (once it is in), kept. */
-        fun accent(): Int {
-            (poster.getTag(R.id.lexia_accent) as? Int)?.let { return it }
-            val img = poster.getChildAt(0) as? ImageView
-            val bmp = (img?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                ?: ((img?.drawable as? android.graphics.drawable.TransitionDrawable)?.let { it.getDrawable(it.numberOfLayers - 1) } as? android.graphics.drawable.BitmapDrawable)?.bitmap
-            val c = bmp?.let { Fx.accent(it) } ?: 0
-            if (c != 0) poster.setTag(R.id.lexia_accent, c)
-            return c
-        }
-        fun paintFill(c: Int) {
-            val h = (fill.height - 2 * room).toFloat().takeIf { it > 0f } ?: return
-            fill.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
-                intArrayOf(Color.WHITE, Fx.blend(c, Color.WHITE, 0.55f), c, Fx.blend(c, Color.BLACK, 0.5f)),
-                floatArrayOf(0f, 0.35f, 0.7f, 1f),
-                android.graphics.Shader.TileMode.CLAMP)
-            fill.invalidate()
-        }
-        val shown = android.graphics.Rect()
-        /** The number seen from its foot up to [t] of its height. */
-        fun fillTo(t: Float) {
-            shown.set(0, (room + (fill.height - 2 * room) * (1f - t)).toInt(), fill.width, fill.height)
-            fill.clipBounds = shown
-        }
-        fun filled() {
-            fill.clipBounds = null
-            fill.setLayerType(View.LAYER_TYPE_NONE, null)
-        }
-        val numberStyle = poster.onFocusChangeListener
-        poster.setOnFocusChangeListener { v, f ->
-            numberStyle?.onFocusChange(v, f)
-            filling.also { filling = null }?.cancel()
-            if (!f) {
-                outline.setTextColor(Color.argb(150, 255, 255, 255))
-                restFill()
-                return@setOnFocusChangeListener
-            }
-            val c = accent().takeIf { it != 0 } ?: Color.rgb(140, 160, 200)
-            outline.setTextColor(Color.argb(90, 255, 255, 255))
-            fill.setShadowLayer(ui.uf(28), 0f, 0f, Color.argb(160, Color.red(c), Color.green(c), Color.blue(c)))
-            paintFill(c)
-            filled()
-            if (Fx.lite || Fx.held) return@setOnFocusChangeListener
-            // Its colours and the soft glow round it are drawn once and only uncovered: worked out anew for each frame,
-            // the glow of so big a number is the dearest thing in the row (27 Aralık: "özellikle en çok izlenenlerde").
-            fill.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            fillTo(0f)
-            val up = android.animation.ValueAnimator.ofFloat(0f, 1f)
-            filling = up
-            up.duration = 420
-            up.interpolator = android.view.animation.DecelerateInterpolator(1.6f)
-            up.addUpdateListener { if (filling === up) fillTo(it.animatedValue as Float) }
-            up.addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (filling !== up) return
-                    filled()
-                    if (poster.isFocused) Fx.shine(fill)
-                }
-            })
-            up.start()
-        }
-        // The row comes: the numbers rise into place one after another.
-        if (!Fx.lite) for (v in listOf(fill, outline)) {
-            v.alpha = 0f
-            v.translationY = ui.uf(40)
-            v.animate().alpha(1f).translationY(0f).setStartDelay(120L + minOf(n - 1, 9) * 70L)
-                .setDuration(520).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
-        }
-        // The number sits half under the poster: one digit 130 wide, two digits a little more.
-        val width = 200 + if (n >= 10) 190 else 120
-        col.addView(stageBox, ui.ll(ui.u(width), ui.wrap))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
-        col.tag = poster
-        return col
-    }
-
     /** A genre's tile: its best film's picture under the genre's colour, the name large. */
     private fun genreTile(name: String, count: Int, best: Pick?): View =
         tile(genreWord(name), count, best, genreColors(name)) { openGenre(name) }
@@ -2344,7 +2346,7 @@ class ExploreActivity : Activity() {
         val line = ui.hbox()
         line.clipChildren = false
         line.clipToPadding = false
-        line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+        line.setPadding(ui.u(TopMenu.SIDE), ui.u(10), ui.u(TopMenu.SIDE), ui.u(10))
         line.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View?, child: View?) = chainRow(line)
             override fun onChildViewRemoved(parent: View?, child: View?) = chainRow(line)
@@ -2419,7 +2421,7 @@ class ExploreActivity : Activity() {
         onHold(box, p)
         col.addView(box, ui.ll(w, ui.u(SCENE_H)))
         col.addView(sub, ui.ll(w, ui.wrap, top = 12))
-        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 28)
+        col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = box
         return col
     }
@@ -2453,7 +2455,7 @@ class ExploreActivity : Activity() {
         val line = ui.hbox()
         line.clipChildren = false
         line.clipToPadding = false
-        line.setPadding(ui.u(4), ui.u(10), ui.u(40), ui.u(10))
+        line.setPadding(ui.u(TopMenu.SIDE), ui.u(10), ui.u(TopMenu.SIDE), ui.u(10))
         fill(line, 320, tiles)
         val hs = GlideRow(this)
         hs.isHorizontalScrollBarEnabled = false

@@ -122,7 +122,7 @@ class LogoSizeTest {
         fun poster(id: Int, line: String): View {
             val film = film("Film", id)
             val face = call("faceOf", listOf(Pick::class.java), film)!!
-            return call("posterCard", listOf(Pick::class.java, str, str, str, face.javaClass), film, "local", "", line, face) as View
+            return call("posterCard", listOf(Pick::class.java, str, str, str, face.javaClass, Int::class.javaPrimitiveType!!), film, "local", "", line, face, 0) as View
         }
         fun listed(id: Int, next: Boolean) = call("shelfCard", listOf(Pick::class.java, yes), film("Film", id), next) as View
         fun library() = call("libraryCard", listOf(yes), true) as View

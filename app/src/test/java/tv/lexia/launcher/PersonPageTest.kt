@@ -43,7 +43,7 @@ class PersonPageTest {
                 val views = all(a.window.decorView)
                 val texts = views.filterIsInstance<TextView>()
                 val name = texts.first { it.text.toString() == "Nuri Bilge Ceylan" }
-                check(name.getTag(R.id.lexia_title_font) == true) { "The name should wear the cinema letter at once" }
+                check(name.typeface == Ui(a).font(800)) { "The name should wear the heading's letter at once" }
                 check(texts.any { it.text.toString() == "NB" && it.visibility == View.VISIBLE }) { "The initials should stand in the photo's place" }
                 val graded = views.filterIsInstance<ImageView>().count { it.colorFilter != null }
                 check(graded >= 1) { "The picture behind should have the cinema colour" }

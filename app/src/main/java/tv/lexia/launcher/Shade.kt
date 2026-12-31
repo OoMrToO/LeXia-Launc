@@ -318,18 +318,20 @@ internal object Shades {
     const val BRIGHT = 4
     /** The focused app's or the film's own colour, a hint from the corner. */
     const val WASH = 5
-    /** Only on a bright picture too: behind the greeting while it is there, and in the rows behind the row's own name. */
-    const val HELLO = 6
-    const val ROW = 7
+    /** The page's own ground, which the picture melts into. */
+    private val ground = Color.rgb(0x0B, 0x0C, 0x0E)
     val HOME: List<Shade.Part> = listOf(
-        Shade.Round(0.62f, 0.32f, 0.78f, 0, 0, 150),
-        Shade.Side(Shade.From.RIGHT, 0.72f, 205, 150, 55, 0, 0),
-        Shade.Side(Shade.From.BOTTOM, 0.6f, 245, 150, 0),
-        Shade.Side(Shade.From.TOP, 240 / HIGH, 130, 0),
-        wordsBright(),
+        Shade.Round(0.66f, 0.3f, 0.8f, 0, 0, 90),
+        // The picture begins at a fifth of the width and is whole past the middle…
+        Shade.Side(Shade.From.LEFT, 0.62f, 255, 255, 250, 165, 55, 0, tone = ground),
+        // …and ends at 844 of 1080: all ground under that.
+        Shade.Side(Shade.From.BOTTOM, 0.62f, 255, 255, 252, 135, 30, 0, tone = ground),
+        Shade.Side(Shade.From.TOP, 200 / HIGH, 165, 70, 0, tone = ground),
+        // (The words stand over the picture's own left edge.)
+        Shade.Side(Shade.From.LEFT, 0.62f, 0, 0, 120, 95, 25, 0, tone = ground).over(0f, 0.3f, 0.25f, 0.8f),
         Shade.Slant(true, 89, 26, 0),
-        nameBright(),
-        Shade.Round(0.1f, 0.585f, 0.5f, 145, 130, 50, 0, tall = 0.13f).over(0f, 0.52f, 0.5f, 0.64f)
+        // (Behind the menu's words on a bright sky.)
+        Shade.Side(Shade.From.TOP, 170 / HIGH, 175, 150, 70, 0, tone = ground).over(0.3f, 0f, 1f, 0.09f)
     )
 
     /** The screensaver over a page: the screen's edge and the foot its words stand on, as the home screen's. */
@@ -389,9 +391,5 @@ internal object Shades {
         edge, Shade.Side(Shade.From.LEFT, 1f, 242, 210, 120, 25), Shade.Side(Shade.From.BOTTOM, 0.5f, 215, 0),
         // Around the words only: right across, it took the light from a face beside them.
         Shade.Round(0.22f, 0.5f, 0.42f, 170, 150, 110, 0, tall = 0.32f).over(0.05f, 0.25f, 0.48f, 0.75f)
-    )
-    val EXPLORE: List<Shade.Part> = listOf(
-        edge, Shade.Side(Shade.From.LEFT, 1f, 235, 150, 20),
-        Shade.Side(Shade.From.BOTTOM, 760 / HIGH, 255, 235, 120, 0), Shade.Side(Shade.From.TOP, 220 / HIGH, 170, 0)
     )
 }

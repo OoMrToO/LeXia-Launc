@@ -452,7 +452,7 @@ class PlatformMonthActivity : Activity() {
         chip.isFocusable = true
         chip.isClickable = true
         chip.setPadding(ui.u(28), 0, ui.u(28), 0)
-        val brand = HomePeek.colors(name).second
+        val brand = Badges.platform(name).second
         // In its own colour, light enough to be read on the dark glass (MUBI's is nearly black).
         val named = generateSequence(0.25f) { it + 0.1f }.map { Fx.blend(brand, Color.WHITE, minOf(1f, it)) }.first { Color.luminance(it) > 0.3f }
         val word = ui.text(name, 24, named, 800)

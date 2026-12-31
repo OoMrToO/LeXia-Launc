@@ -47,7 +47,7 @@ class Prefs(ctx: Context) {
             "g3" to "Sana göre 3. tür",
             "local" to "Yerli yapımlar",
             "like" to "Beğendiklerine benzer",
-            "cont" to "Yarım kalanlar",
+            "cont" to "Devam et",
             "season" to "Yeni sezonlar",
             "plat" to "Platformlar",
             "recent" to "Son baktıkların",
@@ -307,6 +307,13 @@ class Prefs(ctx: Context) {
         putBool("homeV2", true)
     }
 
+    /** The new home (once, 31 Aralık): the apps go to the drawer on the left, their standard place from now on. */
+    fun homeV3() {
+        if (bool("homeV3", false)) return
+        appsSide = true
+        putBool("homeV3", true)
+    }
+
     fun toggleRow(id: String) {
         val h = hiddenRows.toMutableSet()
         if (!h.remove(id)) h.add(id)
@@ -340,7 +347,7 @@ class Prefs(ctx: Context) {
     }
 
     /** Apps in a panel at the left edge instead of a row under the film. */
-    var appsSide: Boolean get() = bool("appsSide", false); set(v) = putBool("appsSide", v)
+    var appsSide: Boolean get() = bool("appsSide", true); set(v) = putBool("appsSide", v)
     /** Open LeXia when the TV starts, for boxes that start their own home screen. */
     var bootOpen: Boolean get() = bool("bootOpen", true); set(v) = putBool("bootOpen", v)
     /**

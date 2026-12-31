@@ -646,6 +646,39 @@ internal object TmdbDiscover {
 
     @Volatile private var trueStoryId = 0
 
+    /** Which Turkish series [yerli] gives: on the platforms, the best liked, the finished ones, the old ones everybody knows. */
+    enum class Yerli { PLATFORM, LOVED, ENDED, CLASSIC }
+
+    /** Turkish series that need not be on a channel this week (31 Aralık: "Yerli Diziler" had only those). */
+    fun yerli(what: Yerli, page: Int): List<Pick> {
+        val params = yerliParams(what)
+        if (what == Yerli.PLATFORM) {
+            val ids = platformIds("tv").values.flatten().distinct()
+            if (ids.isEmpty()) return emptyList()
+            params["watch_region"] = "TR"
+            params["with_watch_providers"] = ids.joinToString("|")
+        }
+        return discover("tv", page, params)
+    }
+
+    internal fun yerliParams(what: Yerli): HashMap<String, String> = hashMapOf(
+        "with_origin_country" to "TR",
+        "with_original_language" to "tr",
+        "first_air_date.lte" to today(),
+        "sort_by" to "popularity.desc",
+        // News, reality and talk shows are no series.
+        "without_genres" to "10763,10764,10767"
+    ).also { p ->
+        when (what) {
+            // The newest first; a new one has few votes yet.
+            Yerli.PLATFORM -> { p["sort_by"] = "first_air_date.desc"; p["vote_count.gte"] = "3" }
+            Yerli.LOVED -> { p["vote_average.gte"] = "7.5"; p["vote_count.gte"] = "30" }
+            // (3: TMDB's "Ended"; a cancelled one is not among them.)
+            Yerli.ENDED -> { p["with_status"] = "3"; p["vote_count.gte"] = "15" }
+            Yerli.CLASSIC -> { p["first_air_date.lte"] = "2012-12-31"; p["vote_count.gte"] = "10" }
+        }
+    }
+
     /** Films or series told from real events, the popular ones first (Keşfet's "Gerçek hikâyeler"). */
     fun trueStories(kind: String, page: Int): List<Pick> {
         if (trueStoryId <= 0) trueStoryId = SpecialDays.keyword("based on true story") ?: return emptyList()

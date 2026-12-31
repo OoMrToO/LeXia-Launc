@@ -1,16 +1,19 @@
-# Süren iş
+# Süren iş: yeni görünüm (31 Aralık)
 
-Yalnızca birden çok oturuma yayılan, bitmemiş işler. Biten madde `docs/HISTORY.md`'ye taşınır ("PROGRESS.md'den taşınanlar").
+Kullanıcı afterlight.stream'in görünümünü beğendi, 13 çizimi onayladı ("Bu halini sevdim"): bizim düzen ve özellikler o görünüme uyarlanır, bütün bölümlerde. En sonda bütün ayrıntılar kullanıcıya kısa anlatılır. Arşivi genişletme SONRA konuşulacak (kullanıcı açınca). Dönen renk paleti istenmiyor.
 
-## Akıllı veri: Gemini (13 Aralık, kullanıcı onayladı; ücretsiz anahtar `GEMINI_KEY`, az token; anahtar APK'da değil, dosya deposunun `/ai` kapısında)
+## Dil
+- Zemin #0B0C0E, düğme #191A1D, yazı #F9F9F6, vurgu yeşil #D2FC58 (üstünde #151A09). Yazı tipi Manrope (kelime arası genişletilmiş dosyalar). Kenar 84.
+- `TopMenu`: solda LeXia, ortada Ana Ekran · Filmler · Diziler · Platformlar · Yerli Diziler (kullanıcı "Yerli"yi açıklayıcı bulmadı) · Kütüphanem (açık bölümde yeşil nokta), sağda düğmeler ve saat. Bölümler OK ile açılır.
+- Başlık: `ui.heading` (50/800, sonunda yeşil nokta). İzle yeşil + beyaz halka; öbür düğmeler cam kapsül, seçilince beyaz.
+- Afiş 276×414: ad ve bilgi altında, puan solda üstte, işaret sağda üstte, etiket yeşil solda altta (`Badges`). Üstünde durunca genişler, fragman oynar (`OpenPoster`; ikinci sistem kurulmaz).
+- Platform kartında gerçek logo (`PlatformMark`; kullanıcı istedi). pick.json'daki "HBO Max" logosu BluTV'nin, kullanılmaz.
 
-Kurallar: ayar satırı yok; kaynak sayfasında yapay zekâ yok (çok token); her yapım bir kez sorulur, işin çoğu günlük işte (GitHub), TV yalnızca açtığı ve dosyada olmayan yapımı sorar (günde en çok 25).
+## Durum
+1. [x] Ana ekran, uygulama çekmecesi (solda, standart). Kodu bitti, testler uyarlanıyor.
+2. [ ] Filmler (başlık + hazır süzgeçler + afişler), Diziler (üstte vitrin), Platformlar, Yerli: `ExploreActivity`, `ExploreStage` (vitrin kalır), `TopMenu`.
+3. [ ] Film sayfası, kaynaklar.
+4. [ ] Arama, Kütüphanem, Takvim, Ayarlar, oynatıcı, Sinema Gecesi, Hafta Sonu, Afiş Duvarı, kişi sayfası, bildirimler.
+5. [ ] Ayarlar'daki yazı tipi teşekkürü (Inter → Manrope), CLAUDE.md'nin görünüm kuralları, HISTORY.
 
-1. Veri: bitti (13 Aralık).
-2. Kategoriler: satır temizliği, Keşfet › Süz'e "Ruh hali" ve "Konu" (ai.json'daki etiketlerle).
-3. Keşif: akıllı arama, "Senin için"de gerekçe, akıllı benzerler, doğru fragman.
-4. Platformlar (yalnızca gelenler, gelecekler değil): #212 sonucuna bakılır; TOD/Tabii/Exxen/Gain'de eksik kalırsa sitelerini okuma denemesi (önce token'sız).
-
-## Kullanıcının kararını bekleyen
-
-- İmza anahtarı depodan çıkarıldı (#131); anahtarı yenileme kararı kullanıcıda.
+Çizim: `LEXIA_LIST=pick.json … --tests '*HomeShotsTest'` → `app/build/shots/ana-*.png`.

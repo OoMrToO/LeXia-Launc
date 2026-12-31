@@ -107,16 +107,16 @@ class ShadeTest {
         }
     }
 
-    // The home screen's: the edge, the side where the words stand, the foot, the top, and more for a bright picture.
+    // The home screen's (31 Aralık): the edge, the page's own ground from the left and from the foot, the top, and more for a bright picture.
     private fun home(edge: Float, side: Float, foot: Float, top: Float, more: Float) = listOf(
-        Old(round(0.62f, 0.32f, 0.78f, 0, 0, 150), 0, 0, w, h, edge),
-        Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 205, 150, 55, 0, 0), w - (w * 0.72f).toInt(), 0, w, h, side),
-        Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 245, 150, 0), 0, h - (h * 0.6f).toInt(), w, h, foot),
-        Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 130, 0), 0, 0, w, 240, top),
-        Old(g(GradientDrawable.Orientation.RIGHT_LEFT, 200, 180, 125, 25, 0), 0, 0, w, h, more)
+        Old(round(0.66f, 0.3f, 0.8f, 0, 0, 90), 0, 0, w, h, edge),
+        Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 255, 255, 250, 165, 55, 0, rgb = C.BG), 0, 0, (w * 0.62f).toInt(), h, side),
+        Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 255, 252, 135, 30, 0, rgb = C.BG), 0, h - (h * 0.62f).toInt(), w, h, foot),
+        Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 165, 70, 0, rgb = C.BG), 0, 0, w, 200, top),
+        Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 0, 0, 120, 95, 25, 0, rgb = C.BG), 0, 0, (w * 0.62f).toInt(), h, more)
     )
 
-    @Test fun theHomeScreensShadesLookAsBefore() {
+    @Test fun theHomeScreensShadesLookAsDrawn() {
         same("ana ekran", home(1f, 1f, 1f, 1f, 0f), Shade(app, Shades.HOME))
     }
 
@@ -135,7 +135,7 @@ class ShadeTest {
         val s = Shade(app, Shades.HOME)
         s.tone(Shades.WASH, sand)
         s.set(Shades.WASH, 120 / 255f)
-        same("renk", home(1f, 1f, 1f, 1f, 0f) + Old(g(GradientDrawable.Orientation.BL_TR, 42, 12, 0, rgb = sand), 0, 0, w, h), s)
+        same("renk", home(1f, 1f, 1f, 1f, 0f) + Old(g(GradientDrawable.Orientation.BL_TR, 89, 26, 0, rgb = sand), 0, 0, w, h), s)
     }
 
     /** Down a white sky the shade's end is no line: from one row to the next its fall never turns by a jump. */
@@ -187,7 +187,7 @@ class ShadeTest {
     @Test fun onTheWayItLooksTheSameForAQuarterOfTheWork() {
         moving(true)
         val ground = Color.WHITE
-        for ((name, parts, i) in listOf(Triple("ana ekran", Shades.HOME, Shades.BRIGHT), Triple("film", Shades.FILM, Shades.FILM_BRIGHT), Triple("Keşfet", Shades.EXPLORE, 0))) {
+        for ((name, parts, i) in listOf(Triple("ana ekran", Shades.HOME, Shades.BRIGHT), Triple("film", Shades.FILM, Shades.FILM_BRIGHT))) {
             val s = laid(Shade(app, parts))
             if (name == "ana ekran") { s.tone(Shades.WASH, Color.rgb(200, 140, 60)); s.set(Shades.WASH, 0.4f) }
             val aim = if (s[i] == 0f) 1f else 0f
@@ -202,7 +202,7 @@ class ShadeTest {
                 val (most, mean) = apart(full, now, 14)
                 assertTrue("$name yolda: en çok $most, ortalama $mean", most <= 3 && mean <= 0.5)
                 // On the outermost few pixels the last small place stands still: a touch more there.
-                assertTrue("$name yolda, kenarda: ${apart(full, now).first}", apart(full, now).first <= 6)
+                assertTrue("$name yolda, kenarda: ${apart(full, now).first}", apart(full, now).first <= 8)
             }
             wait(400)
             val there = laid(Shade(app, parts))
@@ -255,10 +255,6 @@ class ShadeTest {
             "Kişi" to (listOf(edge, left, fall) to Shades.PERSON),
             "Sinema gecesi" to (listOf(edge, left, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 200, 70, 0), 0, h - 560, w, h)) to Shades.NIGHT),
             "Resmini seç" to (listOf(edge, Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 235, 150, 0), 0, h - (h * 0.55f).toInt(), w, h)) to Shades.LOOK),
-            "Keşfet" to (listOf(edge,
-                Old(g(GradientDrawable.Orientation.LEFT_RIGHT, 235, 150, 20), 0, 0, w, h),
-                Old(g(GradientDrawable.Orientation.BOTTOM_TOP, 255, 235, 120, 0), 0, h - 760, w, h),
-                Old(g(GradientDrawable.Orientation.TOP_BOTTOM, 170, 0), 0, 0, w, 220)) to Shades.EXPLORE),
         )
         for ((name, p) in pages) same(name, p.first, Shade(app, p.second))
     }

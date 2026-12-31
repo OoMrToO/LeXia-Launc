@@ -75,7 +75,7 @@ internal class QualityBadges(
                     text = "!"
                     gravity = Gravity.CENTER
                     includeFontPadding = false
-                    setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize * 0.75f * unit)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize * 0.65f * unit)
                     typeface = ui.font(800)
                     setTextColor(0xFF111111.toInt())
                     background = android.graphics.drawable.GradientDrawable().apply {
