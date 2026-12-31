@@ -131,6 +131,7 @@ private suspend fun PlayerRuntimeController.resolveCurrentStreamMimeType(
 private fun PlayerRuntimeController.disposeExoPlayerBeforeRebuild() {
     notifyAudioSessionUpdate(false)
     releaseMediaSession()
+    stopLibassAddonSubtitle()
     _exoPlayer?.let { player ->
         runCatching { player.playWhenReady = false }
         runCatching { player.pause() }

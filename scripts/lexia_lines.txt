@@ -69,6 +69,7 @@ com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders)
 
 [ui/screens/player/MatroskaChapterLoader.kt]
 .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+com.nuvio.tv.LeXiaPlaybackSecurity.mayGoStraight(originalUrl, resolvedUrl, headers)
 
 [ui/screens/player/autosync/EmbeddedSubtitleTimelineLoader.kt]
 .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)

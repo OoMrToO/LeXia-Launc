@@ -27,6 +27,7 @@ class SourceMemoryTest {
             url = "https://example.com/film.m3u8",
             headers = mapOf("Referer" to "https://example.com/"),
             subtitles = listOf(MediaSubtitle("https://example.com/tr.srt", "tr", "Türkçe")),
+            streamType = "hls",
             fileName = "",
             sizeBytes = 0
         )
@@ -36,6 +37,7 @@ class SourceMemoryTest {
         assertEquals(stream.url, back.url)
         assertEquals("https://example.com/", back.headers["Referer"])
         assertEquals("tr", back.subtitles.single().language)
+        assertEquals("what the provider called it", "hls", back.streamType)
         // Its address counts as still good only for a few hours ("Devam et" searches afresh after that).
         assertEquals(stream.url, memory.lastPlayed("tt1234567", SourceMemory.FRESH_MS)!!.url)
         assertNull(memory.lastPlayed("tt1234567", -1))

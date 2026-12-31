@@ -8,3 +8,11 @@ HSPLcom/nuvio/tv/core/player/**;->**(**)**
 Lcom/nuvio/tv/core/player/**;
 HSPLcom/nuvio/tv/core/plugin/**;->**(**)**
 Lcom/nuvio/tv/core/plugin/**;
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->readWholeCues(JJJLandroidx/media3/extractor/ExtractorInput;)Z
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->isWalkableCues([BIII[I)Z
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->walkCues([BIIJ[I)V
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->elementType(II[I)I
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->varintLength(B)I
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->isCueValue(I)Z
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor;->assembleVarint([BIIZ)J
+HSPLcom/nuvio/tv/core/player/dvmkv/MatroskaExtractor$InnerEbmlProcessor;->readWholeMasterElement(IJJJLandroidx/media3/extractor/ExtractorInput;)Z

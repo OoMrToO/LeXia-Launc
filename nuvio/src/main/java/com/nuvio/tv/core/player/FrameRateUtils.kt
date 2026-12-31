@@ -831,9 +831,6 @@ object FrameRateUtils {
         filename: String? = null,
         isCancelled: () -> Boolean = NEVER_CANCELLED
     ): FrameRateDetection? {
-        // This probe writes video snippets to a temporary file. Usenet stays
-        // memory-backed; use the player's extractor/decoded-format AFR path.
-        if (com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(sourceUrl)) return null
         val scheme = parseUriScheme(sourceUrl)
         if (scheme == "data") {
             // Addon-embedded inline HLS playlists (data:...;base64,<m3u8>) cannot be fetched
