@@ -174,8 +174,7 @@ class CinemaNightActivity : Activity() {
             .filter { p -> p.key in listem || p.genres.none { it in down } }
         allPool = pool
 
-        frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        frame = Layers(this, Color.BLACK)
         build()
         setContentView(frame)
         // The page paints its own ground: the window's black under it was drawn again every frame.

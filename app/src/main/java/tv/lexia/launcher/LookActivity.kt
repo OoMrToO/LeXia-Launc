@@ -50,8 +50,7 @@ class LookActivity : Activity() {
         ui = Ui(this)
         val m = ui.match
         val w = ui.wrap
-        val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        val frame = Layers(this, Color.BLACK)
         for (i in 0..1) {
             val v = ImageView(this)
             v.scaleType = ImageView.ScaleType.CENTER_CROP

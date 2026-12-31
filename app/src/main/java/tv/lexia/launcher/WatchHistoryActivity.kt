@@ -78,9 +78,9 @@ class WatchHistoryActivity : Activity(), Leave.Page {
         tab = intent.getStringExtra(EXTRA_TAB).orEmpty()
         val m = ui.match
         val w = ui.wrap
-        val frame = FrameLayout(this)
+        val frame = Layers(this)
         val blur = Fx.backdrop
-        frame.background = if (blur != null) {
+        frame.ground = if (blur != null) {
             android.graphics.drawable.LayerDrawable(arrayOf(
                 android.graphics.drawable.BitmapDrawable(resources, blur),
                 android.graphics.drawable.ColorDrawable(Color.argb(ui.dimAlpha() + 70, 0, 0, 0))

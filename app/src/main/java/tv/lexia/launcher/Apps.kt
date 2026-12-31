@@ -177,7 +177,42 @@ object Apps {
             val fresh = scan(app)
             // An app came or went meanwhile: that newer reading wins.
             if (generation == asked) scanned = android.os.SystemClock.elapsedRealtime() to fresh
+            warmArt(app, fresh)
         }
+    }
+
+    // ---------- The apps' pictures ----------
+
+    /**
+     * What is drawn of each app's picture ("b/": its TV banner, "i/": its icon), let go when memory is short. Each one
+     * lies in that app's own file: Uygulamalar opened them all, one after another, before its first frame (31 Aralık).
+     */
+    private val arts = java.util.concurrent.ConcurrentHashMap<String, java.lang.ref.SoftReference<Drawable.ConstantState>>()
+    /** Apps that have no banner. */
+    private val bare = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The app's TV banner; null: it has none. */
+    fun banner(ctx: Context, app: AppEntry): Drawable? {
+        if (app.key in bare) return null
+        val asked = generation
+        return art(ctx, "b/${app.key}") { app.info.loadBanner(it) }.also { if (it == null && asked == generation) bare.add(app.key) }
+    }
+
+    /** The app's own icon. */
+    fun icon(ctx: Context, app: AppEntry): Drawable? = art(ctx, "i/${app.key}") { app.info.loadIcon(it) }
+
+    private fun art(ctx: Context, key: String, load: (android.content.pm.PackageManager) -> Drawable?): Drawable? {
+        arts[key]?.get()?.let { return it.newDrawable(ctx.resources) }
+        val asked = generation
+        val d = try { load(ctx.packageManager) } catch (_: Exception) { return null } ?: return null
+        d.constantState?.let { if (asked == generation) arts[key] = java.lang.ref.SoftReference(it) }
+        return d
+    }
+
+    /** Every app's picture on the quiet lane, the home screen's first: a page that shows them has them ready. */
+    private fun warmArt(ctx: Context, apps: List<AppEntry>) {
+        val home = Prefs(ctx).favorites.orEmpty()
+        for (a in apps.sortedByDescending { it.key in home }) if (banner(ctx, a) == null) icon(ctx, a)
     }
 
     @Volatile private var generation = 0
@@ -189,6 +224,8 @@ object Apps {
     fun forget() {
         generation++
         scanned = null
+        arts.clear()
+        bare.clear()
     }
 
     private fun scan(ctx: Context): List<AppEntry> {

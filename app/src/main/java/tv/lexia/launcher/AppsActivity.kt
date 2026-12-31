@@ -112,7 +112,6 @@ class AppsActivity : Activity() {
 
     /** A card with the app's banner (or icon) and its name under it; returns the column and the card. */
     private fun tile(app: AppEntry, onHome: Boolean): Pair<View, View> {
-        val pm = packageManager
         val cw = 250
         val col = ui.vbox()
         col.gravity = Gravity.CENTER_HORIZONTAL
@@ -129,13 +128,13 @@ class AppsActivity : Activity() {
             false
         }
         val img = ImageView(this)
-        val banner = try { app.info.loadBanner(pm) } catch (e: Exception) { null }
+        val banner = Apps.banner(this, app)
         if (banner != null) {
             card.background = ui.round(Color.BLACK, D.CARD)
             img.setImageDrawable(banner)
             img.scaleType = ImageView.ScaleType.CENTER_CROP
         } else {
-            Apps.iconCard(ui, card, app.key, try { app.info.loadIcon(pm) } catch (e: Exception) { null }, app.label, D.CARD, cw * 9 / 16)
+            Apps.iconCard(ui, card, app.key, Apps.icon(this, app), app.label, D.CARD, cw * 9 / 16)
         }
         card.clipToOutline = true
         if (banner != null) card.addView(img, ui.fl(ui.match, ui.match))

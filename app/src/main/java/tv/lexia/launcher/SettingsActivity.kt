@@ -1703,7 +1703,7 @@ class SettingsActivity : Activity() {
                 Row(
                     a.label,
                     if (a.tv) "" else "TV için yapılmamış; kumandayla kullanması zor olabilir.",
-                    icon = { try { a.info.loadIcon(pm) } catch (e: Exception) { null } },
+                    icon = { Apps.icon(this, a) },
                     value = { if (a.key in (prefs.favorites ?: emptySet())) "Görünür" else "Gizli" },
                     choices = listOf("Gizli", "Görünür"),
                     selected = { if (a.key in (prefs.favorites ?: emptySet())) 1 else 0 },

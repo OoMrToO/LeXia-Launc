@@ -84,11 +84,11 @@ class ShadeTest {
     }
 
     /** The largest and the average difference of the two pictures, in steps of 255 (six layers one by one round six times: up to 0.8). */
-    private fun apart(a: Bitmap, b: Bitmap): Pair<Int, Double> {
+    private fun apart(a: Bitmap, b: Bitmap, rim: Int = 2): Pair<Int, Double> {
         var most = 0
         var sum = 0L
         var n = 0
-        for (y in 2 until h step 7) for (x in 2 until w step 7) {
+        for (y in rim until h - rim + 2 step 7) for (x in rim until w - rim + 2 step 7) {
             val p = a.getPixel(x, y)
             val q = b.getPixel(x, y)
             for (d in intArrayOf(abs(Color.red(p) - Color.red(q)), abs(Color.green(p) - Color.green(q)), abs(Color.blue(p) - Color.blue(q)))) {
@@ -181,6 +181,35 @@ class ShadeTest {
         assertEquals(here, s[Shades.FOOT], 0.02f)
         wait(300)
         assertEquals(1f, s[Shades.FOOT], 0f)
+    }
+
+    /** 31 Aralık ("Çok kasıyor"): on the way it is worked out at a quarter of the places: nobody can tell, and it stands in full again. */
+    @Test fun onTheWayItLooksTheSameForAQuarterOfTheWork() {
+        moving(true)
+        val ground = Color.WHITE
+        for ((name, parts, i) in listOf(Triple("ana ekran", Shades.HOME, Shades.BRIGHT), Triple("film", Shades.FILM, Shades.FILM_BRIGHT), Triple("Keşfet", Shades.EXPLORE, 0))) {
+            val s = laid(Shade(app, parts))
+            if (name == "ana ekran") { s.tone(Shades.WASH, Color.rgb(200, 140, 60)); s.set(Shades.WASH, 0.4f) }
+            val aim = if (s[i] == 0f) 1f else 0f
+            s.to(i, aim, 600)
+            repeat(4) {
+                wait(100)
+                val still = laid(Shade(app, parts))
+                if (name == "ana ekran") { still.tone(Shades.WASH, Color.rgb(200, 140, 60)); still.set(Shades.WASH, 0.4f) }
+                still.set(i, s[i])
+                val full = screen(ground) { c -> still.draw(c) }
+                val now = screen(ground) { c -> s.draw(c) }
+                val (most, mean) = apart(full, now, 14)
+                assertTrue("$name yolda: en çok $most, ortalama $mean", most <= 3 && mean <= 0.5)
+                // On the outermost few pixels the last small place stands still: a touch more there.
+                assertTrue("$name yolda, kenarda: ${apart(full, now).first}", apart(full, now).first <= 6)
+            }
+            wait(400)
+            val there = laid(Shade(app, parts))
+            if (name == "ana ekran") { there.tone(Shades.WASH, Color.rgb(200, 140, 60)); there.set(Shades.WASH, 0.4f) }
+            there.set(i, aim)
+            assertEquals(name, 0 to 0.0, apart(screen(ground) { c -> there.draw(c) }, screen(ground) { c -> s.draw(c) }))
+        }
     }
 
     /** While the trailer has the stage a part is held back; the page may light it meanwhile, and it is there again afterwards. */

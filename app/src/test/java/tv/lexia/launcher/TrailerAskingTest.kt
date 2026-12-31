@@ -115,6 +115,37 @@ class TrailerAskingTest {
         }
     }
 
+    /** 31 Aralık: YouTube took the calls and did not answer; Keşfet's showcase stood on one film for a minute and a half. */
+    @Test fun whileYouTubeDoesNotAnswerThePageGoesOn() {
+        val answered = java.util.concurrent.CountDownLatch(1)
+        val inside = java.util.concurrent.CountDownLatch(1)
+        YouTubeStreams.send = { inside.countDown(); answered.await(); throw java.io.IOException("late") }
+        val t = hero()
+        var over = 0
+        t.onFinished = { over++ }
+        try {
+            t.start("aaaaaaaaaaa")
+            assertTrue(inside.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+            assertTrue("still looked for", t.active)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+            assertEquals(1, over)
+            assertTrue(!t.active)
+            // The next film's is not cut short by the last one's time.
+            t.start("bbbbbbbbbbb")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+            assertTrue(t.active)
+            // Left for another film meanwhile: only the one asked for last ends.
+            t.start("ccccccccccc")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+            assertTrue(t.active)
+            assertEquals(1, over)
+        } finally {
+            answered.countDown()
+            t.release()
+        }
+    }
+
     @Test fun aTrailerAlreadyFoundStillPlaysWhenItsWordsAreRefused() {
         // The first app gives the stream without texts; the next one, asked for them, is told "too many".
         says = { PLAYS }

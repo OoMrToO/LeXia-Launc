@@ -192,6 +192,20 @@ class HomeFilmTest {
         assertTrue("$most", most > 0.8f)
     }
 
+    /** 31 Aralık ("Çok kasıyor"): the page's black and its night blue were painted under every film, at every frame. */
+    @Test fun whatStandsUnderTheFilmIsNotPainted() {
+        withPictures()
+        // As a film's picture comes from the internet: nothing shows through it.
+        picture()!!.setHasAlpha(false)
+        val frame = field("frame").get(home) as Layers
+        val stage = field("stage").get(home) as Layers
+        assertEquals("from the film's stage up", frame.indexOfChild(stage), frame.painted().first())
+        assertEquals("the film alone", stage.indexOfChild(field("front").get(home) as View), stage.painted().first())
+        // On its way out it lets the night blue through: that one is there again.
+        (field("front").get(home) as View).alpha = 0.5f
+        assertEquals("the night blue, and not the black under it", 0, frame.painted().first())
+    }
+
     @Test fun oneOutsideTheNewChoiceGoes() {
         val was = title()
         Prefs(home).genres = setOf("Komedi")

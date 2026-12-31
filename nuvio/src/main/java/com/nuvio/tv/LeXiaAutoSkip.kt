@@ -24,7 +24,7 @@ object LeXiaAutoSkip {
 
     fun isIntro(type: String?): Boolean = type?.trim()?.lowercase(java.util.Locale.ROOT) in setOf("op", "opening", "mixed-op", "intro")
 
-    private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     fun episodes(context: Context, series: String): List<String> = try {
         val a = JSONArray(prefs(context).getString("auto:$series", "[]"))

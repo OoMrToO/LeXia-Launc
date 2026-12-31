@@ -42,6 +42,8 @@ object Sound {
     private val loaded = HashSet<Int>()
     private var last = 0L
     private var app: Context? = null
+    /** The TV's sound system takes its time over every tick (12 ms measured): the step of the remote does not wait for it (31 Aralık). */
+    private val player = java.util.concurrent.Executors.newSingleThreadExecutor(Perf.quietThreads("sound", android.os.Process.THREAD_PRIORITY_DEFAULT))
 
     private fun load(a: Activity) {
         if (pool != null) return
@@ -96,7 +98,8 @@ object Sound {
         last = now
         val classic = Prefs(app!!).soundSet == "classic"
         val id = if (classic) tick else soft
-        if (id in loaded) p.play(id, if (classic) 0.35f else 0.45f, if (classic) 0.35f else 0.45f, 1, 0, 1f)
+        val vol = if (classic) 0.35f else 0.45f
+        if (id in loaded) player.execute { p.play(id, vol, vol, 1, 0, 1f) }
     }
 
     /** One of [OPEN], [BACK], [ADD]. */
@@ -108,7 +111,7 @@ object Sound {
             BACK -> back to 0.3f
             else -> ding to 0.35f
         }
-        if (id in loaded) p.play(id, vol, vol, 2, 0, 1f)
+        if (id in loaded) player.execute { p.play(id, vol, vol, 2, 0, 1f) }
     }
 }
 

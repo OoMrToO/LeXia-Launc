@@ -220,6 +220,9 @@ internal class HeroTrailer(
         // where the line dropped) stayed aloud when the headphones were gone (29 Aralık).
         Unplugged.follow(unplugged)
         val sharp = height
+        // YouTube takes its time or does not answer (it is asked up to ten times, ten seconds each): the page goes on
+        // with its picture, as when the embedded player shows nothing. Keşfet's showcase stood on one film (31 Aralık).
+        stage.postDelayed({ if (mine == token && !onWeb && view == null) finish(mine) }, NOTHING_MS)
         finder.execute {
             // Another film was moved to while this one waited its turn: YouTube is not asked about it.
             if (mine != token) return@execute
@@ -302,12 +305,12 @@ internal class HeroTrailer(
             finish(mine)
             return
         }
-        // Nothing showed in 20 seconds (embedding off, no connection): the picture stays.
+        // Nothing showed in [NOTHING_MS] (embedding off, no connection): the picture stays.
         // One that gathers its first seconds is on its way: a while longer.
         fun nothing() = mine == token && onWeb && !webShown
         stage.postDelayed({
             if (nothing()) if (web.coming) stage.postDelayed({ if (nothing()) finish(mine) }, 10_000) else finish(mine)
-        }, 20_000)
+        }, NOTHING_MS)
     }
 
     /**
@@ -530,6 +533,9 @@ internal class HeroTrailer(
     private var withSound = false
 
     companion object {
+        /** Nothing found, or nothing shown, this long after it was asked for: the picture stays. */
+        private const val NOTHING_MS = 20_000L
+
         /**
          * YouTube's own captions in the embedded player: only where the page shows lines ([wanted]), and
          * not on the home screen's trailer, whose sound comes by itself ([autoSound]): they would stand

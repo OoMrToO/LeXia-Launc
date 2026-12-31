@@ -58,6 +58,17 @@ class LogosTest {
         assertTrue("$asked", asked.isEmpty())
     }
 
+    /** 31 Aralık: Harry Potter stood under "YENİ DİZİ | 25 ARALIK | HBO max", the Minions under their Azerbaijani name. */
+    @Test fun aMarkThatDoesNotSayTheNameIsPassedOver() {
+        val harry = "/pxyhtqspBwOcq8LxAsxaB5QNQEr.png"
+        for (wrong in listOf(harry, "/zdPNBEnIFqePBJB7ndFZ5yam156.png")) {
+            assertEquals("/en.png", find("Ad", page("en", mark(wrong, "tr", 9.0), mark("/en.png", "en"))))
+            // In today's list, and on a title kept in Listem: the name is written.
+            assertEquals("", Pick.from(JSONObject().put("id", 5).put("type", "tv").put("title", "Ad").put("logo", wrong))!!.logo)
+        }
+        assertEquals("/iyi.png", Pick.from(JSONObject().put("id", 5).put("type", "tv").put("title", "Ad").put("logo", "/iyi.png"))!!.logo)
+    }
+
     /** 26 Aralık: TMDB gives any size asked for, a small file stretched; such a logo was soft wherever it stood. */
     @Test fun aSmallMarkIsNotStretched() {
         fun wide(path: String, width: Int, votes: Double) = mark(path, "en", votes).put("width", width)

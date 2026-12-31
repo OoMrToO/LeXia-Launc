@@ -30,7 +30,7 @@ object LeXiaIntroMemory {
     }
 
     fun samples(context: Context, season: String): List<Sample> = try {
-        val a = JSONArray(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(season, "[]"))
+        val a = JSONArray(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(season, "[]"))
         (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { Sample(it.optInt(0), it.optLong(1), it.optLong(2)) } }
     } catch (_: Exception) {
         emptyList()
@@ -39,7 +39,7 @@ object LeXiaIntroMemory {
     fun learn(context: Context, season: String, sample: Sample) {
         val list = (samples(context, season).filter { it.episode != sample.episode } + sample).takeLast(KEEP)
         val a = JSONArray(list.map { JSONArray(listOf(it.episode, it.start, it.end)) })
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(season, a.toString()).apply()
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(season, a.toString()).apply()
     }
 
     /**

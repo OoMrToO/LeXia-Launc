@@ -185,9 +185,9 @@ internal object TitleIds {
         val store = this.prefs
         if (store != null && !store.contains("seedLists")) {
             val o = JSONObject()
-                .put("watch", ctx.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("watch", "[]"))
-                .put("remind", ctx.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("remind", "[]"))
-                .put("recentFilms", ctx.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("recentFilms", "[]"))
+                .put("watch", ctx.applicationContext.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("watch", "[]"))
+                .put("remind", ctx.applicationContext.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("remind", "[]"))
+                .put("recentFilms", ctx.applicationContext.getSharedPreferences(LAUNCHER, Context.MODE_PRIVATE).getString("recentFilms", "[]"))
             store.edit().putString("seedLists", o.toString()).commit()
         }
         val playback = MediaPlaybackStore(ctx)
@@ -223,7 +223,7 @@ internal object TitleIds {
         if (reminders.distinctBy { it.key }.size != reminders.size) prefs.reminders = reminders.distinctBy { it.key }
         // Everything above was written in the background (apply): put on the disk now, before
         // [init] marks it done.
-        for (file in listOf(LAUNCHER, MediaPlaybackStore.FILE_NAME, FILE)) ctx.getSharedPreferences(file, Context.MODE_PRIVATE).edit().commit()
+        for (file in listOf(LAUNCHER, MediaPlaybackStore.FILE_NAME, FILE)) ctx.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit().commit()
     }
 
     private const val LAUNCHER = "launcher"

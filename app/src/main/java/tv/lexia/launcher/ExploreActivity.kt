@@ -184,6 +184,9 @@ class ExploreActivity : Activity() {
         }
 
         private const val MAX = 30
+        /** Narrowed ("Süz", a platform): posters in a row, and how many rows the screen shows at once. */
+        private const val GRID_COLS = 7
+        private const val GRID_NOW = 2
         /** The longest "Süz" waits for the titles' countries and languages. */
         private const val LEARN_MS = 15_000L
         /** Rows the screen can show when a tab opens: built at once ([LaterCards] brings the others). */
@@ -252,8 +255,7 @@ class ExploreActivity : Activity() {
         val m = ui.match
         val w = ui.wrap
 
-        val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        val frame = Layers(this, Color.BLACK)
         frame.clipChildren = false
         // Behind everything, the film's own picture; on top of the page, the showcase.
         stage = ExploreStage(this, ui, frame)
@@ -1085,6 +1087,7 @@ class ExploreActivity : Activity() {
         opener?.shut()
         gen++
         later.clear()
+        rowsWait = false
         pageSeen = null
         shown = 0
         row = null
@@ -1560,8 +1563,8 @@ class ExploreActivity : Activity() {
                     box.addView(light, ui.fl(ui.match, ui.match))
                     val art = ImageView(this)
                     art.scaleType = ImageView.ScaleType.FIT_CENTER
-                    val banner = try { entry.info.loadBanner(packageManager) ?: entry.info.applicationInfo.loadBanner(packageManager) } catch (_: Exception) { null }
-                    art.setImageDrawable(banner ?: try { entry.info.loadIcon(packageManager) } catch (_: Exception) { null })
+                    val banner = Apps.banner(this, entry)
+                    art.setImageDrawable(banner ?: Apps.icon(this, entry))
                     val artLp = if (banner != null) ui.fl(ui.u(220), ui.u(110), Gravity.CENTER) else ui.fl(ui.u(84), ui.u(84), Gravity.CENTER)
                     box.addView(art, artLp)
                     val ring = View(this)
@@ -1758,47 +1761,92 @@ class ExploreActivity : Activity() {
     /** One title once in a row, whether it came from today's list or from TMDB. */
     private fun seenKey(p: Pick) = if (p.id > 0) "${p.kind}:${p.id}" else p.key
 
-    /** The next 30 onto the page (30 at first: quick on any TV), then a "30 daha göster" card if more are left. */
+    /** Rows of the found ones still wait in [later]; their last step brings the "daha göster" card. */
+    private var rowsWait = false
+
+    /**
+     * The next 30 onto the page (30 at first), then a "30 daha göster" card if more are left. The rows the screen shows
+     * at once, the others a little later ([LaterCards]), as on Keşfet itself: all thirty were made before the first showed
+     * (31 Aralık).
+     */
     private fun addMore() {
-        more?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val old = more
+        val held = (old?.tag as? View)?.hasFocus() == true
         more = null
-        val cols = 7
         val from = shown
-        val to = minOf(found.size, shown + MAX)
+        shown = minOf(found.size, shown + MAX)
+        countText.text = if (found.size > shown) "$shown / ${found.size} yapım" else "${found.size} yapım"
+        val list = found
+        val lines = (from until shown).groupBy { it / GRID_COLS }.values.toList()
         var first: View? = null
-        for (i in from until to) {
-            if (i % cols == 0) {
-                row = ui.posterRow().also {
-                    it.clipChildren = false
-                    it.clipToPadding = false
-                    grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
-                }
-            }
-            val c = card(found[i])
-            row!!.addView(c)
+        for (i in lines.take(GRID_NOW).flatten()) {
+            // The row the last ones ended in goes on.
+            val line = row?.takeIf { i % GRID_COLS != 0 } ?: newLine()
+            val c = card(list[i])
+            line.addView(c, if (old?.parent === line) line.indexOfChild(old) else -1)
             if (first == null) first = c.tag as? View
         }
-        shown = to
-        countText.text = if (found.size > shown) "$shown / ${found.size} yapım" else "${found.size} yapım"
-        addMoreCard()
-        // Coming from the "daha göster" card: go on with the first new one.
-        if (from > 0) first?.requestFocus()
+        val left = lines.drop(GRID_NOW)
+        rowsWait = left.isNotEmpty()
+        for (these in left) later.rows(grid, GRID_NOW, Int.MAX_VALUE) {
+            val line = newLine()
+            later.row(line, GRID_COLS, GRID_COLS, these.map { i -> { line.addView(card(list[i])) } })
+            if (these === left.last()) later.last(line) {
+                rowsWait = false
+                addMoreCard()
+            }
+        }
+        if (!rowsWait) addMoreCard()
+        // Coming from the "daha göster" card: go on with the first new one. That card goes only then: taken first, the
+        // remote fell to the page's top for a moment and the page jumped (as in the rows, "kumanda kayması").
+        if (held) first?.requestFocus()
+        letGo(old)
+    }
+
+    /** A "daha göster" card goes, and the row it had to itself. */
+    private fun letGo(card: View?) {
+        val line = card?.parent as? ViewGroup ?: return
+        line.removeView(card)
+        if (line.childCount == 0) {
+            grid.removeView(line)
+            if (row === line) row = null
+        }
+    }
+
+    private fun newLine(): LinearLayout = ui.posterRow().also {
+        it.clipChildren = false
+        it.clipToPadding = false
+        grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30))
+        row = it
     }
 
     /** "N daha göster" after the cards; "Daha fazla" when only TMDB has more. */
     private fun addMoreCard() {
-        more?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        // It comes after the last row.
+        if (rowsWait) return
+        val old = more
+        val held = (old?.tag as? View)?.hasFocus() == true
         more = null
-        if (found.size <= shown && tmdbDone) return
-        if (shown % 7 == 0 || row == null) {
-            row = ui.posterRow().also { grid.addView(it, ui.ll(ui.match, ui.wrap, bottom = 30)) }
+        if (found.size <= shown && tmdbDone) {
+            // Nothing new came: the remote goes to the card before it.
+            val line = old?.parent as? ViewGroup
+            if (held && line != null) {
+                val at = line.indexOfChild(old)
+                val before = if (at > 0) line.getChildAt(at - 1) else (grid.getChildAt(grid.indexOfChild(line) - 1) as? ViewGroup)?.let { it.getChildAt(it.childCount - 1) }
+                (before?.tag as? View)?.requestFocus()
+            }
+            letGo(old)
+            return
         }
+        val line = row?.takeIf { shown % GRID_COLS != 0 } ?: newLine()
         val m = moreCard(if (found.size > shown) minOf(MAX, found.size - shown) else 0)
         (m.tag as? View)?.setOnClickListener {
             if (found.size > shown) addMore() else if (!tmdbBusy) fetchTmdb(gen, andShow = true)
         }
-        row!!.addView(m)
+        line.addView(m)
         more = m
+        if (held) (m.tag as? View)?.requestFocus()
+        letGo(old)
     }
 
     // ---------- The filters asked of TMDB too ----------
@@ -1866,6 +1914,8 @@ class ExploreActivity : Activity() {
             // Laid out again, in order, with TMDB's among them (the first page comes in a moment).
             val wasEmpty = found.isEmpty()
             found = ordered(found + fresh)
+            later.clear()
+            rowsWait = false
             while (grid.childCount > cardsFrom) grid.removeViewAt(grid.childCount - 1)
             shown = 0
             row = null
@@ -1892,8 +1942,6 @@ class ExploreActivity : Activity() {
         if (andShow && found.size > shown) addMore() else {
             countText.text = if (found.size > shown) "$shown / ${found.size} yapım" else "${found.size} yapım"
             addMoreCard()
-            // Nothing new came: the remote stays on the cards (the card it was on may be gone).
-            if (andShow) ((more?.tag as? View) ?: (row?.let { r -> r.getChildAt(r.childCount - 1)?.tag as? View }))?.requestFocus()
         }
     }
 

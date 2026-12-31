@@ -305,7 +305,7 @@ class Pick(
                 title, x.optString("meta"), x.optString("overview").ifBlank { ai?.overview.orEmpty() },
                 shown, x.optString("reason"),
                 safe(x.optString("trailer"), trailerKey),
-                picture(x.optString("logo")), x.optDouble("imdb", 0.0), x.optString("year"),
+                Logos.good(picture(x.optString("logo"))), x.optDouble("imdb", 0.0), x.optString("year"),
                 strings(x.optJSONArray("genres")).flatMap { TmdbDiscover.canonicalGenreNames(kind, it) }.distinct(), x.optInt("runtime", 0),
                 picture(x.optString("poster")), x.optString("tagline").ifBlank { ai?.tagline.orEmpty() }, x.optString("director"),
                 (0 until (c?.length() ?: 0)).mapNotNull {

@@ -56,7 +56,7 @@ class Prefs(ctx: Context) {
         )
     }
 
-    private val p = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    private val p = ctx.applicationContext.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
     /**
      * Lists kept as JSON text (Listem, reminders, likes…) are read in many places, some once per

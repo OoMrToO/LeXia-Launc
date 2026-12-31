@@ -39,7 +39,6 @@ object AppSwitcher {
             .sortedByDescending { used[it.key] ?: 0L }.take(6)
         if (apps.isEmpty()) return false
         val ui = Ui(a)
-        val pm = a.packageManager
 
         val layer = FrameLayout(a)
         layer.setBackgroundColor(Color.argb(ui.dimAlpha(), 0, 0, 0))
@@ -65,7 +64,7 @@ object AppSwitcher {
             val card = FrameLayout(a)
             card.isFocusable = true
             card.isClickable = true
-            val banner = try { app.info.loadBanner(pm) } catch (e: Exception) { null }
+            val banner = Apps.banner(a, app)
             if (banner != null) {
                 card.background = ui.round(Color.BLACK, D.CARD)
                 val img = ImageView(a)
@@ -73,7 +72,7 @@ object AppSwitcher {
                 img.scaleType = ImageView.ScaleType.CENTER_CROP
                 card.addView(img, ui.fl(ui.match, ui.match))
             } else {
-                Apps.iconCard(ui, card, app.key, try { app.info.loadIcon(pm) } catch (e: Exception) { null }, app.label, D.CARD, th)
+                Apps.iconCard(ui, card, app.key, Apps.icon(a, app), app.label, D.CARD, th)
             }
             card.clipToOutline = true
             val fx = Fx.decorate(ui, card, D.CARD)

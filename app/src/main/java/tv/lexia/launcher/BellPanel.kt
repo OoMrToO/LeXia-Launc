@@ -846,7 +846,7 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             cell(TrailerActivity.accusative(name) + " aç", {
                 ImageView(a).also {
                     it.scaleType = ImageView.ScaleType.FIT_CENTER
-                    it.setImageDrawable(try { app.info.loadIcon(a.packageManager) } catch (_: Exception) { null })
+                    it.setImageDrawable(Apps.icon(a, app))
                     addView(it, ui.fl(ui.u(64), ui.u(64), Gravity.CENTER))
                 }
             }) { host.leave { host.launch(app) } }

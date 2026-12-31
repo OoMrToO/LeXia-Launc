@@ -29,7 +29,7 @@ object Guard {
     private const val EARLY_MS = 30_000L
     private var startedAt = 0L
 
-    private fun store(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun store(ctx: Context) = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     private fun count(ctx: Context): Int = try {
         store(ctx).getInt("crashes", 0)
@@ -127,7 +127,7 @@ object Guard {
         } catch (e: Exception) {
         }
         try {
-            val p = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            val p = ctx.applicationContext.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             val e = p.edit()
             for (k in listOf(
                 "recentFilms", "trailerAt", "nowStreaming", "platformSeen", "morningSeen", "listNudgeWeek",

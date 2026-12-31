@@ -445,7 +445,7 @@ private fun endTime(context: android.content.Context, remainingMs: Long, speed: 
  * 12-hour form; the TV's own format (or its English "PM") is not used.
  */
 internal fun lexiaTime(context: android.content.Context, at: Long): String {
-    val h24 = try { context.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE).getBoolean("clock24", true) } catch (_: Exception) { true }
+    val h24 = try { context.applicationContext.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE).getBoolean("clock24", true) } catch (_: Exception) { true }
     val c = java.util.Calendar.getInstance().apply { timeInMillis = at }
     val m = c.get(java.util.Calendar.MINUTE)
     if (h24) return String.format(Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), m)

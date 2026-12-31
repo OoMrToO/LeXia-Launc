@@ -154,6 +154,8 @@ def free_fixes(d):
             if t:
                 x["trailer"], x["trailers"] = t[0]["k"], t
                 fixed += 1
+        if (x.get("logo") or "").rsplit(".", 1)[0] in pick.WRONG_LOGOS:
+            x["logo"] = ""
         if not x.get("logo"):
             try:
                 logos = pick.tmdb(f'{kind}/{x["id"]}/images').get("logos", [])

@@ -279,8 +279,21 @@ class SearchActivity : Activity() {
         } else {
             showPopular()
             box.requestFocus()
-            handler.postDelayed({ showKeyboard() }, 250)
+            handler.postDelayed({ if (hasWindowFocus()) showKeyboard() else keyboardWaits = true }, 250)
         }
+    }
+
+    /**
+     * The keyboard comes with the page. Asked for before the page has the remote (it opened slowly), Android does not open
+     * it, and the page stood there without one (31 Aralık, one opening in two on Android's own emulator): asked then.
+     */
+    private var keyboardWaits = false
+
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (!has || !keyboardWaits) return
+        keyboardWaits = false
+        handler.postDelayed({ if (box.hasFocus()) showKeyboard() }, 50)
     }
 
     override fun onDestroy() {
