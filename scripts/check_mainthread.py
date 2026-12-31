@@ -5,6 +5,8 @@ screensaver list worked out in MainActivity.onPause made every page opened from 
 Inside onCreate/onStart/onResume/onPause/onStop/onWindowFocusChanged of app/ pages, these calls
 must run off the main thread (Thread { }, Perf.later, a worker…). A line that is known to be cheap
 there can say so with a "// main-ok: why" comment.
+
+The records (SharedPreferences) are asked of applicationContext everywhere, never of a page.
 """
 import glob
 import re
@@ -53,6 +55,14 @@ def main():
                 if off_depth is None and HEAVY.search(line) and "main-ok" not in line:
                     bad.append(f"{f}:{k + 1}: {m.group(1)}: {line.strip()}")
             i = end + 1
+    # A page's own context keeps its records Android's way: the page that closes waits for the disk
+    # (31 Aralık, Kept.kt). They are asked of the app itself.
+    for f in sorted(glob.glob(f"{ROOT}/*.kt") + glob.glob("nuvio/src/main/java/com/nuvio/tv/**/LeXia*.kt", recursive=True)):
+        if f.endswith("/App.kt"):
+            continue
+        for n, line in enumerate(open(f, encoding="utf-8").read().split("\n"), 1):
+            if re.search(r"(?<!applicationContext\.)(?<!\bapp\.)getSharedPreferences\(", line):
+                bad.append(f"{f}:{n}: records asked of a page (use applicationContext): {line.strip()}")
     # An animation that never ends keeps the whole screen being drawn (14 Aralık: the update dot).
     for f in sorted(glob.glob(f"{ROOT}/*.kt")):
         for n, line in enumerate(open(f, encoding="utf-8").read().split("\n"), 1):

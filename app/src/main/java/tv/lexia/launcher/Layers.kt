@@ -2,9 +2,10 @@ package tv.lexia.launcher
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.TransitionDrawable
 import android.view.View
 import android.view.ViewTreeObserver
@@ -20,9 +21,17 @@ import android.widget.ImageView
  *
  * Only a picture that is all there (not fading, not see-through, over the whole of this one) hides what is under it; it
  * is looked at anew before each frame, and the views themselves are left as they are. [ground]: painted under everything
- * while nothing covers it (0: nothing is).
+ * while nothing covers it (null: nothing is).
  */
-internal class Layers(ctx: Context, private val ground: Int = 0) : FrameLayout(ctx) {
+internal class Layers(ctx: Context) : FrameLayout(ctx) {
+    constructor(ctx: Context, ground: Int) : this(ctx) { this.ground = ColorDrawable(ground) }
+
+    var ground: Drawable? = null
+        set(d) {
+            field = d
+            invalidate()
+        }
+
     /** The topmost child that covers all of this, as it was last painted; -1: none. */
     private var cover = -1
     private val area = RectF()
@@ -44,7 +53,10 @@ internal class Layers(ctx: Context, private val ground: Int = 0) : FrameLayout(c
 
     override fun dispatchDraw(canvas: Canvas) {
         cover = covering()
-        if (cover < 0 && ground != 0) canvas.drawColor(ground)
+        if (cover < 0) ground?.run {
+            setBounds(0, 0, width, height)
+            draw(canvas)
+        }
         super.dispatchDraw(canvas)
     }
 
@@ -65,7 +77,7 @@ internal class Layers(ctx: Context, private val ground: Int = 0) : FrameLayout(c
         area.offset(v.left.toFloat(), v.top.toFloat())
         if (area.left > 0f || area.top > 0f || area.right < width || area.bottom < height) return false
         if (v.background?.let { it.opacity == PixelFormat.OPAQUE && it.alpha == 255 } == true) return true
-        if (v is Layers) return Color.alpha(v.ground) == 255 || v.covering() >= 0
+        if (v is Layers) return v.ground?.opacity == PixelFormat.OPAQUE || v.covering() >= 0
         if (v !is ImageView || v.scaleType != ImageView.ScaleType.CENTER_CROP || v.imageAlpha != 255) return false
         if (v.paddingLeft != 0 || v.paddingTop != 0 || v.paddingRight != 0 || v.paddingBottom != 0) return false
         val d = v.drawable ?: return false
@@ -75,5 +87,5 @@ internal class Layers(ctx: Context, private val ground: Int = 0) : FrameLayout(c
     }
 
     /** What is painted, bottom first: the children's places, -1 for the ground (tests). */
-    internal fun painted(): List<Int> = covering().let { c -> (if (c < 0 && ground != 0) listOf(-1) else emptyList()) + (maxOf(c, 0) until childCount) }
+    internal fun painted(): List<Int> = covering().let { c -> (if (c < 0 && ground != null) listOf(-1) else emptyList()) + (maxOf(c, 0) until childCount) }
 }
