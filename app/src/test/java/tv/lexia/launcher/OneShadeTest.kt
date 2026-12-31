@@ -147,11 +147,12 @@ class OneShadeTest {
         } finally { Img.fetch = was; Img.clear(); a.finish() }
     }
 
-    /** The film page's shades are the home screen's: the ground from the left, where the words stand, all lit once it is up. */
+    /** The film page's shades are the home screen's: the ground from the left, where the words stand, all lit once it is up; with no menu over it, its sky stays as it is. */
     @Test fun theFilmPagesShadeStandsBehindItsWords() {
         val a = page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", film(3).toJson().toString()))
         val shade = still(a).first { it is Shade } as Shade
-        for (i in listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT, Shades.TOP, Shades.SKY)) assertEquals("$i", 1f, shade[i], 0f)
+        for (i in listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT)) assertEquals("$i", 1f, shade[i], 0f)
+        for (i in listOf(Shades.TOP, Shades.SKY)) assertEquals("$i", 0f, shade[i], 0f)
         a.finish()
     }
 }

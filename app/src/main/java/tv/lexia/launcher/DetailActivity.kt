@@ -43,7 +43,7 @@ class DetailActivity : Activity(), Leave.Page {
         private val FROST_DIM = Color.argb(178, 11, 12, 14)
         /** How much of the film's light the frost keeps, and the most of it on a bright one (snow, sky, a white room). */
         private const val FROST_KEEP = 0.53f
-        private const val FROST_MOST = 0.23f
+        private const val FROST_MOST = 0.22f
         /** Keys on pick.json's "cinema" and "soon" lists, read once per run. */
         @Volatile private var cinemaKeys: Pair<Set<String>, Set<String>>? = null
         @Volatile private var cinemaKeysAt = 0L
@@ -325,13 +325,13 @@ class DetailActivity : Activity(), Leave.Page {
         frame.addView(scroll, ui.fl(m, m))
         Hall(scroll, col)
 
-        // The first screen: the menu, the film's words and buttons on the left beside its picture, and the first row
+        // The first screen (no menu over it: the picture is whole, Back leads home): the film's words and buttons on the left beside its picture, and the first row
         // whole under them (31 Aralık; there was an opening card before it, with the same words once more).
         val top = ui.vbox()
         top.gravity = Gravity.BOTTOM
         top.clipChildren = false
         top.clipToPadding = false
-        top.setPadding(0, ui.u(116), 0, 0)
+        top.setPadding(0, ui.u(34), 0, 0)
         top.minimumHeight = ui.u(WORDS)
         hero = top
         val surprise = intent.getBooleanExtra(SURPRISE, false)
@@ -688,7 +688,6 @@ class DetailActivity : Activity(), Leave.Page {
         // Scrolling down: the picture drifts slower than the page, and the name stays on top.
         stuck = stickyTitle()
         frame.addView(stuck, ui.fl(m, w, Gravity.TOP))
-        frame.addView(buildMenu(), menu.place())
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
             // Going down while the picture still settles: the page's own drift takes it over.
             if (y > 0 && settle != null) {
@@ -721,7 +720,9 @@ class DetailActivity : Activity(), Leave.Page {
         playBtn.requestFocus()
 
         // Over the picture the page came with its shades come in softly.
-        val on = listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT, Shades.TOP, Shades.SKY)
+        val on = listOf(Shades.EDGE, Shades.SIDE, Shades.FOOT)
+        // (The dark sky is for the menu's words: none here.)
+        shade.set(listOf(Shades.TOP, Shades.SKY), 0f)
         shade.set(on, if (came != null) 0f else 1f)
         shade.to(on, 1f, 480)
         enter(col, top)
@@ -729,18 +730,6 @@ class DetailActivity : Activity(), Leave.Page {
 
     /** Every shade of the page in one ([Shades.HOME], as the home screen's film). */
     private lateinit var shade: Shade
-
-    /** The menu along the top; it goes up with the page. */
-    private lateinit var menu: TopMenu
-
-    private fun buildMenu(): View {
-        menu = TopMenu(this, ui, if (film.isSeries) "tv" else "movie") { id -> TopMenu.leave(this, id) }
-        menu.tool(R.drawable.ic_search, "Ara") { SearchActivity.open(this) }
-        val clock = RollingClock(this, ui, 27, 700, C.TEXT)
-        clock.use24 = prefs.clock24
-        menu.tools.addView(clock, ui.ll(ui.wrap, ui.wrap, left = 18))
-        return menu.view
-    }
 
     /** The picture, its frost and the name on top as they look with the page scrolled to [y]. */
     private fun standAt(y: Float) {
@@ -758,9 +747,6 @@ class DetailActivity : Activity(), Leave.Page {
         // Under the whole frost nothing can be seen: the TV is not made to paint it either.
         val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
         if (behind.visibility != seen) behind.visibility = seen
-        // The menu goes with the page.
-        menu.view.translationY = -y
-        menu.view.visibility = if (y < ui.uf(TopMenu.TOP + TopMenu.HIGH + 60)) View.VISIBLE else View.INVISIBLE
         val t = ((y - screenH * 0.42f) / (screenH * 0.14f)).coerceIn(0f, 1f)
         stuck.alpha = t
         stuck.translationY = -ui.uf(18) * (1 - t)

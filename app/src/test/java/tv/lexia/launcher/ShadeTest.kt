@@ -100,10 +100,11 @@ class ShadeTest {
         return most to sum.toDouble() / n
     }
 
-    private fun same(what: String, layers: List<Old>, s: Shade) {
+    /** [most0]: the old layers are rounded one by one; a coloured sixth over them is one step more. */
+    private fun same(what: String, layers: List<Old>, s: Shade, most0: Int = 5) {
         for (ground in intArrayOf(Color.WHITE, Color.rgb(120, 90, 60))) {
             val (most, mean) = apart(old(ground, layers), screen(ground) { laid(s).draw(it) })
-            assertTrue("$what, zemin ${Integer.toHexString(ground)}: en çok $most, ortalama $mean", most <= 5 && mean <= 1.0)
+            assertTrue("$what, zemin ${Integer.toHexString(ground)}: en çok $most, ortalama $mean", most <= most0 && mean <= 1.0)
         }
     }
 
@@ -135,7 +136,7 @@ class ShadeTest {
         val s = Shade(app, Shades.HOME)
         s.tone(Shades.WASH, sand)
         s.set(Shades.WASH, 120 / 255f)
-        same("renk", home(1f, 1f, 1f, 1f, 0f) + Old(g(GradientDrawable.Orientation.BL_TR, 89, 26, 0, rgb = sand), 0, 0, w, h, 120 / 255f), s)
+        same("renk", home(1f, 1f, 1f, 1f, 0f) + Old(g(GradientDrawable.Orientation.BL_TR, 89, 26, 0, rgb = sand), 0, 0, w, h, 120 / 255f), s, most0 = 6)
     }
 
     /** Down a white sky the shade's end is no line: from one row to the next its fall never turns by a jump. */

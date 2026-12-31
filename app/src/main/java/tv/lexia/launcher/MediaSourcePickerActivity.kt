@@ -2881,7 +2881,7 @@ class MediaSourcePickerActivity : Activity() {
 
     /** The film's own picture at the top right, melting into the page's ground, where the film page has it. */
     private fun withBackdrop(page: View): View {
-        val frame = Layers(this).apply { setBackgroundColor(C.BG) }
+        val frame = Layers(this, C.BG)
         val picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         HomeLook.scene(picture)
         frame.addView(picture, ui.fl(ui.match, ui.match))

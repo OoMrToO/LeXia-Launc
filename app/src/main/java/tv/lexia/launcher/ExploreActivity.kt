@@ -284,14 +284,12 @@ class ExploreActivity : Activity() {
         val frame = Layers(this, C.BG)
         frame.clipChildren = false
         // The page's own ground: a little cold light from above, as the home screen's rows have.
-        val ground = View(this)
-        ground.background = GradientDrawable().apply {
+        frame.ground = GradientDrawable().apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT
             colors = intArrayOf(Color.parseColor("#1D2029"), Color.parseColor("#12141A"), C.BG)
             setGradientCenter(0.6f, 0f)
             gradientRadius = ui.uf(1150)
         }
-        frame.addView(ground, ui.fl(m, m))
         // Behind the page, the showcase's picture.
         stage = ExploreStage(this, ui, frame)
         stage.onPlay = { p -> Cinemas.play(this, p) }
