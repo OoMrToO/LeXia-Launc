@@ -50,11 +50,18 @@ jobs:
       - name: Results
         if: always()
         run: |
+          pip install -q pillow || true
           python3 scripts/olcum/iz.py || true
           mkdir -p olcum-sonuc && rm -rf olcum-sonuc/*
           cp out/*.txt out/*.mem olcum-sonuc/ || true
-          for f in out/*.png; do convert "$f" -resize 960x -quality 60 "olcum-sonuc/$(basename "${f%.png}").jpg" || true; done
-          cp out/open.xml olcum-sonuc/ || true
+          python3 -c "
+          import glob,os
+          from PIL import Image
+          for f in glob.glob('out/*.png'):
+              try: Image.open(f).convert('RGB').resize((640,360)).save('olcum-sonuc/'+os.path.basename(f)[:-4]+'.jpg',quality=55)
+              except Exception as e: print(f,e)
+          "
+          cp out/*.xml olcum-sonuc/ || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f olcum-sonuc && git commit -qm "Geçici: ölçüm sonucu" && git pull -q --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"
