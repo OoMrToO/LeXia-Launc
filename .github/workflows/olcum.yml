@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        dal: [yeni]
+        dal: [ana, yeni]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,9 +42,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]
+        dal: [ana, yeni]
+        yol: [kendi, gomulu]
     env:
-      KIP: fragman${{ matrix.api }}
+      KIP: fragman-${{ matrix.yol }}-${{ matrix.dal }}
     steps:
       - uses: actions/checkout@v4
       - name: KVM
@@ -56,9 +57,9 @@ jobs:
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 34
           target: google_apis
-          arch: ${{ matrix.api == 30 && 'x86' || 'x86_64' }}
+          arch: x86_64
           profile: tv_1080p
           cores: 4
           ram-size: 2048M
@@ -66,7 +67,7 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: false
-          script: cp apk/apk-yeni/app.apk app.apk && bash scripts/olcum/fragman.sh
+          script: pip install -q pillow; cp apk/apk-${{ matrix.dal }}/app.apk app.apk && bash scripts/olcum/fragman.sh
       - name: Results
         if: always()
         run: |
@@ -80,7 +81,7 @@ jobs:
           import glob,os
           from PIL import Image
           for f in glob.glob('out/*.png'):
-              try: Image.open(f).convert('RGB').resize((960,540)).save(os.environ['S']+'/'+os.path.basename(f)[:-4]+'.jpg',quality=70)
+              try: Image.open(f).convert('RGB').resize((2880, int(2880*Image.open(f).height/Image.open(f).width))).save(os.environ['S']+'/'+os.path.basename(f)[:-4]+'.jpg',quality=70)
               except Exception as e: print(f,e)
           "
           done
