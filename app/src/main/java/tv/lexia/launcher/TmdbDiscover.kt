@@ -421,7 +421,7 @@ internal object TmdbDiscover {
         return Pick(
             title = if (ai != null && ai.title.isNotBlank() && title == original) ai.title else title,
             meta = "",
-            overview = o.optString("overview").ifBlank { ai?.overview.orEmpty() },
+            overview = StoryWords.clean(o.optString("overview")).ifBlank { ai?.overview.orEmpty() },
             backdrop = o.optString("backdrop_path").takeIf { it.startsWith("/") } ?: poster,
             reason = "",
             trailer = "",
@@ -854,8 +854,8 @@ internal object TmdbDiscover {
             o.optString(if (kind == "tv") "original_name" else "original_title").takeIf { it.isNotBlank() }?.let { out.put("original_title", it) }
         }
         // Turkish only (13 Aralık, user: no English summaries); what is missing Gemini may add (Smart).
-        if (p.overview.isBlank()) out.put("overview", o.optString("overview"))
-        if (p.tagline.isBlank()) out.put("tagline", o.optString("tagline"))
+        if (p.overview.isBlank()) out.put("overview", StoryWords.clean(o.optString("overview")))
+        if (p.tagline.isBlank()) out.put("tagline", StoryWords.clean(o.optString("tagline")))
         val date = o.optString(if (kind == "tv") "first_air_date" else "release_date")
             .takeIf { it.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) }.orEmpty()
         if (date.isNotEmpty()) {

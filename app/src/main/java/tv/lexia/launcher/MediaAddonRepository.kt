@@ -323,7 +323,7 @@ internal class MediaAddonRepository(context: Context) {
             .addPathSegment("tv").addPathSegment(tmdbId.toString())
             .addPathSegment("season").addPathSegment(season.toString())
             .addQueryParameter("api_key", key).addQueryParameter("language", "tr-TR").build())
-        root.optString("overview").takeIf { it.isNotBlank() }?.let { seasonStories["$tmdbId:$season"] = it }
+        root.optString("overview").takeIf { it.isNotBlank() }?.let { seasonStories["$tmdbId:$season"] = StoryWords.clean(it) }
         val list = root.optJSONArray("episodes") ?: return emptyMap()
         val result = HashMap<Int, MediaEpisode>()
         root.optJSONArray("networks")?.let { seasonNetworks["$tmdbId:$season"] = it }
@@ -339,7 +339,7 @@ internal class MediaAddonRepository(context: Context) {
                 episode = number,
                 released = e.optString("air_date"),
                 thumbnail = e.optString("still_path").takeIf { it.startsWith("/") }.orEmpty(),
-                overview = e.optString("overview"),
+                overview = StoryWords.clean(e.optString("overview")),
                 runtime = e.optInt("runtime", 0),
                 rating = e.optDouble("vote_average", 0.0)
             )
