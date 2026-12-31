@@ -2187,7 +2187,7 @@ class MainActivity : Activity(), Leave.Page {
                 undecidedShownAt = System.currentTimeMillis()
                 Perf.later("undecided-asked") { Taste.nudged(app, "undecided") }
                 idleOff()
-                OfferActivity.open(this, OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim", threes, undecided = true, rest = pool))
+                OfferActivity.open(this, OfferActivity.Show("SENİN İÇİN", "Karar veremedin mi?", "Senin için üç film seçtim", threes, undecided = true))
             }
         }
     }
@@ -2437,18 +2437,10 @@ class MainActivity : Activity(), Leave.Page {
             override fun changed() = updateBell()
             override fun open(p: Pick) = openDetail(p, null, null)
             override fun hold(p: Pick) = filmWays(p).let { ways -> Dialogs.list(this@MainActivity, p.title, ways.map { it.first to "" }) { ways[it].second() } }
-            override fun app(platform: String) = platformApps[platform]
-            override fun launch(app: AppEntry) = this@MainActivity.launch(app)
         })
         bellPanel = panel
         showOverlay(panel.layer, panel.first, bell)
         panel.came()
-        // Which of the platforms have their app here: known by the time one of them is opened.
-        Perf.later("bellapps") {
-            for (n in bellList.orEmpty()) if (n.id.startsWith("plat:")) n.id.removePrefix("plat:").substringBeforeLast(':').let { name ->
-                if (!platformApps.containsKey(name)) platformApps[name] = Apps.forPlatform(this, name)
-            }
-        }
         bellDot.visibility = View.GONE
     }
 
@@ -2492,9 +2484,6 @@ class MainActivity : Activity(), Leave.Page {
             "Fragman" to { closeMenu(false); idleOff(); TrailerActivity.open(this, p) }
         )
     }
-
-    /** Platform apps on this TV, by platform name, found for the bell (null: not installed). */
-    private val platformApps = java.util.Collections.synchronizedMap(HashMap<String, AppEntry?>())
 
     // ---------- "Sana göre" genre rows ----------
 
@@ -3541,7 +3530,7 @@ class MainActivity : Activity(), Leave.Page {
         return out
     }
 
-    /** First press on a card with a badge: what is new there; the app opens from the top line. */
+    /** First press on a card with a badge: what is new there, watched from LeXia's sources; the next press opens the app. */
     private fun showAppNews(app: AppEntry) {
         val (name, films) = appNews[app.key] ?: return launch(app)
         val today = prefs.pickDate
@@ -3550,8 +3539,7 @@ class MainActivity : Activity(), Leave.Page {
             appNews = appNews.filterValues { it.first != name }
             refreshDock()
         }
-        // The remote on the app itself: that is what was pressed.
-        OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films, app, TrailerActivity.accusative(name) + " aç", appFirst = true))
+        OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films))
     }
 
     /** From the bell's "Netflix: 4 yeni yapım": all of them on their posters; one film opens its page straight away. */
@@ -3560,13 +3548,7 @@ class MainActivity : Activity(), Leave.Page {
             openDetail(films.first(), null, null)
             return
         }
-        Thread {
-            val app = Apps.forPlatform(this, name)
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films, app, TrailerActivity.accusative(name) + " aç", appFirst = false))
-            }
-        }.start()
+        OfferActivity.open(this, OfferActivity.news(TrailerActivity.locative(name), films))
     }
 
     /** Opens [app]; from a tile ([from]) the app grows out of it, as on Apple TV (and feels quicker). */

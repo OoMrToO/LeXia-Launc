@@ -30,6 +30,19 @@ internal fun digitalReleasesThisMonth(picks: List<Pick>, from: String, through: 
     ).map { it.first }.reversed()
 
 /**
+ * The day [p] is new since, for "Yeni" (its latest one gone by); null when it is not new: it came out in the last 90
+ * days, or came to a platform in them within a year of coming out, or with a new season. An old film that changed
+ * platforms is not (kullanıcı, 31 Aralık: Kara Şövalye, 2008, stood first).
+ */
+internal fun newSince(p: Pick): String? {
+    fun ago(day: String) = Episodes.daysUntil(day)?.let { -it }?.takeIf { it >= 0 }
+    val out = listOf(p.release, p.digital).filter { ago(it) != null }.maxOrNull()
+    val came = p.added.takeIf { ago(it) != null }
+    val young = ago(p.release)?.let { it <= 365 } == true || p.newSeason
+    return listOfNotNull(out, came.takeIf { young }).maxOrNull()?.takeIf { ago(it)!! <= 90 }
+}
+
+/**
  * Keşfet: films and series in two tabs, as rows to scroll (where you left off, new, most watched,
  * best scored, Turkish, one row per genre; a row's end brings more from TMDB). "Süz" narrows them
  * to a grid by genre, years, score and order.
@@ -512,7 +525,7 @@ class ExploreActivity : Activity() {
     /** Filmler's ready choices: in cinemas, new in the last 90 days, this week's most watched. */
     private fun matchesReady(p: Pick): Boolean = when (quick) {
         "cinema" -> from(p, "cinema")
-        "new" -> (Episodes.daysUntil(maxOf(p.release, p.digital, p.added)) ?: 999) in -90..0
+        "new" -> newSince(p) != null
         "top" -> from(p, if (kind == "tv") "top10tv" else "top10")
         else -> true
     }
@@ -1133,7 +1146,8 @@ class ExploreActivity : Activity() {
 
     private fun ordered(list: List<Pick>): List<Pick> = when (sort) {
         // Years chosen and no order: the newest year first (the better scored first within it).
-        "" -> if (years.isNotEmpty()) list.sortedWith(compareByDescending<Pick> { yearOf(it) }.thenByDescending { scoreOf(it) })
+        "" -> if (quick == "new") list.sortedWith(compareByDescending<Pick> { newSince(it).orEmpty() }.thenByDescending { it.imdb })
+            else if (years.isNotEmpty()) list.sortedWith(compareByDescending<Pick> { yearOf(it) }.thenByDescending { scoreOf(it) })
             else list.sortedByDescending { it.imdb }
         "new" -> list.sortedWith(compareBy<Pick> { val d = days(it); if (d == null || d > 0) Int.MAX_VALUE else -d }
             .thenByDescending { yearOf(it) }.thenByDescending { it.imdb })
@@ -1174,6 +1188,8 @@ class ExploreActivity : Activity() {
         cardsFrom = grid.childCount
         local = smart?.second ?: all.filter { matches(it) && inGenrePage(it) }
         found = if (smart != null) local else ordered(local)
+        // "Yeni" stands by day: each card says its own.
+        if (quick == "new") for (p in found) tvLine[seenKey(p)] = newLine(p)
         tmdbPage = 0
         tmdbBusy = false
         tmdbDone = smart != null || !askTmdb()
@@ -2242,6 +2258,18 @@ class ExploreActivity : Activity() {
         col.layoutParams = ui.ll(ui.wrap, ui.wrap, right = 20)
         col.tag = box
         return col
+    }
+
+    /** "25 Aralık  ·  Netflix": since when it is new, and where. */
+    private fun newLine(p: Pick): String {
+        val day = newSince(p).orEmpty()
+        val where = when {
+            p.newSeason && day == p.added -> "Yeni sezon"
+            day == p.added && p.provider.isNotEmpty() -> p.provider
+            from(p, "cinema") -> "Sinemada"
+            else -> if (p.isSeries) "Dizi" else "Film"
+        }
+        return "${SeriesRhythm.date(day)}  ·  $where"
     }
 
     private fun platformArrivalLine(p: Pick): String {

@@ -42,8 +42,6 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
         fun open(p: Pick)
         /** OK held down on one of a platform's new titles. */
         fun hold(p: Pick)
-        fun app(platform: String): AppEntry?
-        fun launch(app: AppEntry)
     }
 
     val layer = FrameLayout(a)
@@ -843,15 +841,6 @@ internal class BellPanel(private val a: Activity, private val ui: Ui, private va
             Fx.fitName(t, w)
             col.addView(t, ui.ll(w, ui.wrap, top = 8))
             strip.addView(col, ui.ll(ui.wrap, ui.wrap, right = 16))
-        }
-        host.app(name)?.let { app ->
-            cell(TrailerActivity.accusative(name) + " aç", {
-                ImageView(a).also {
-                    it.scaleType = ImageView.ScaleType.FIT_CENTER
-                    it.setImageDrawable(Apps.icon(a, app))
-                    addView(it, ui.fl(ui.u(64), ui.u(64), Gravity.CENTER))
-                }
-            }) { host.leave { host.launch(app) } }
         }
         for (f in row.n.films) cell(f.title, {
             ImageView(a).also {
