@@ -1,0 +1,1 @@
+    mResumedActivity: ActivityRecord{bf6df84 u0 tv.lexia.launcher/.SetupActivity t9}

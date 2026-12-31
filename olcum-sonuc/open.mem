@@ -1,0 +1,50 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 80004 Realtime: 80004
+
+** MEMINFO in pid 5044 [tv.lexia.launcher] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap   124446   124432        0       19   125316   145268   121295    12155
+  Dalvik Heap    42628    42612        0       58    43400    41360    20680    20680
+ Dalvik Other     2648     1692        0        0     4136                           
+        Stack     1032     1032        0        0     1032                           
+       Ashmem      124      112        0        0      224                           
+    Other dev       12        0       12        0      284                           
+     .so mmap     8484      392     5912        1    41660                           
+    .jar mmap      942        0      108        0    21816                           
+    .apk mmap      627        0       80        0    23496                           
+    .dex mmap     8565        8     8552        0     8632                           
+    .oat mmap      666        0       52        0    14600                           
+    .art mmap     1324     1020       48       47    12308                           
+   Other mmap     1327     1132       32        0     4268                           
+      Unknown      899      892        0        5     1144                           
+        TOTAL   193854   173324    14796      130   193854   186628   141975    32835
+ 
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:    43680                          55708
+         Native Heap:   124432                         125316
+                Code:    15116                         112188
+               Stack:     1032                           1032
+            Graphics:        0                              0
+       Private Other:     3860
+              System:     5734
+             Unknown:                                    8072
+ 
+           TOTAL PSS:   193854            TOTAL RSS:   302316       TOTAL SWAP PSS:      130
+ 
+ Objects
+               Views:     1493         ViewRootImpl:        2
+         AppContexts:        8           Activities:        2
+              Assets:       12        AssetManagers:        0
+       Local Binders:       21        Proxy Binders:       34
+       Parcel memory:        9         Parcel count:       39
+    Death Recipients:        0      OpenSSL Sockets:        6
+            WebViews:        0
+ 
+ SQL
+         MEMORY_USED:        0
+  PAGECACHE_OVERFLOW:        0          MALLOC_SIZE:        0
+ 

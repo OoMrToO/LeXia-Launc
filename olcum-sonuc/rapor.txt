@@ -1,0 +1,26 @@
+## open.log
+  toplam 2668 ms, en uzun 1246 ms: android.view.Choreographer$FrameDisplayEventReceiver.run
+  toplam 1899 ms, en uzun 1099 ms: android.app.ActivityThread$H m=159
+  toplam 1096 ms, en uzun 1096 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda261.tv.lexia.launcher.MainActivity.usePicks$lambda$0$18|r7.MainActivity$$ExternalSyntheticLambda261.run|tv.lexia.launcher.BitmapCache.putAll
+  toplam 292 ms, en uzun 292 ms: android.app.ActivityThread$H m=110
+  toplam 286 ms, en uzun 286 ms: com.android.providers.settings.SettingsProvider$SettingsRegistry$MyHandler m=1
+  toplam 189 ms, en uzun 189 ms: tv.lexia.launcher.CinemaNightActivity$$ExternalSyntheticLambda21.tv.lexia.launcher.YerliTv.refresh$lambda$1$0|r7.CinemaNightActivity$$ExternalSyntheticLambda21.run|tv.lexia.launcher.YerliTv.logoOf
+  toplam 155 ms, en uzun 155 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda6.tv.lexia.launcher.MainActivity.access$getNetCame$p|tv.lexia.launcher.MainActivity$watchNetwork$cb$1.onAvailable$lambda$0|r7.MainActivity$$ExternalSyntheticLambda6.run
+  toplam 147 ms, en uzun 147 ms: android.app.-$$Lambda$LoadedApk$ReceiverDispatcher$Args$_BumDX2UKsnxLVrE6UJsJZkotuA.run
+  toplam 140 ms, en uzun 140 ms: android.view.accessibility.-$$Lambda$AccessibilityManager$1$o7fCplskH9NlBwJvkl6NoZ0L_BA.run
+  toplam 102 ms, en uzun 102 ms: tv.lexia.launcher.LookActivity$$ExternalSyntheticLambda1.tv.lexia.launcher.WatchHistoryActivity.card$lambda$6$0|r7.LookActivity$$ExternalSyntheticLambda1.run|tv.lexia.launcher.TrailerWatch.refresh$lambda$1
+  toplam 43 ms, en uzun 43 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda262.tv.lexia.launcher.MainActivity.fetchBackdrop$lambda$1$0|tv.lexia.launcher.MainActivity.usePicks$lambda$0$19
+  toplam 28 ms, en uzun 28 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda0.tv.lexia.launcher.MainActivity.barWake$lambda$0|r7.MainActivity$$ExternalSyntheticLambda0.run|tv.lexia.launcher.MainActivity.topBar$lambda$11
+  toplam 24 ms, en uzun 24 ms: tv.lexia.launcher.MainActivity$$ExternalSyntheticLambda137.tv.lexia.launcher.MainActivity.loadWeather$lambda$0$1|r7.MainActivity$$ExternalSyntheticLambda137.run|tv.lexia.launcher.Prefs.getAmbience
+  12-31 04:13:22.994  5044  5044 I Choreographer: Skipped 54 frames!  The application may be doing too much work on its main thread.
+  12-31 04:13:24.240  5044  5173 I OpenGLRenderer: Davey! duration=2118ms; Flags=1, IntendedVsync=54701139373, Vsync=55601139337, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=55601848463, AnimationStart
+  12-31 04:13:24.272  5044  5044 I Choreographer: Skipped 75 frames!  The application may be doing too much work on its main thread.
+  12-31 04:13:25.418  5044  5173 I OpenGLRenderer: Davey! duration=2407ms; Flags=1, IntendedVsync=55617607755, Vsync=56867607705, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=56879825367, AnimationStart
+  12-31 04:13:25.457  5044  5044 I Choreographer: Skipped 70 frames!  The application may be doing too much work on its main thread.
+  12-31 04:13:25.553  5044  5173 I OpenGLRenderer: Davey! duration=1275ms; Flags=1, IntendedVsync=56883702165, Vsync=58050368785, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=58064790179, AnimationStart
+  12-31 04:13:25.617   509   556 I ActivityTaskManager: Displayed tv.lexia.launcher/.SetupActivity: +4s458ms
+  12-31 04:13:26.655  5044  5173 I OpenGLRenderer: Davey! duration=1183ms; Flags=0, IntendedVsync=58067096088, Vsync=58167096084, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=58168209581, AnimationStart
+  12-31 04:13:26.656  5044  5044 I Choreographer: Skipped 63 frames!  The application may be doing too much work on its main thread.
+  12-31 04:13:26.895  5044  5173 I OpenGLRenderer: Davey! duration=1204ms; Flags=0, IntendedVsync=58200426972, Vsync=59250426930, OldestInputEvent=9223372036854775807, NewestInputEvent=0, HandleInputStart=59264565876, AnimationStart
+  12-31 04:13:27.863  5044  5044 I Choreographer: Skipped 64 frames!  The application may be doing too much work on its main thread.
+
