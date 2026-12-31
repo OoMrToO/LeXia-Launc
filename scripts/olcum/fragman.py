@@ -1,50 +1,62 @@
 #!/usr/bin/env python3
-"""Geçici: Keşfet vitrininde fragman oynuyor mu, satıra inip dönünce yeniden oynuyor mu (eski ve yeni sürüm)."""
-import io, os, re, subprocess, time
-from PIL import Image, ImageChops, ImageStat
+"""Geçici: (1) vitrin takılınca iş parçacıkları nerede; (2) dinlenip uyanan web oynatıcısında video yürüyor mu."""
+import base64, json, os, re, subprocess, time, urllib.request
+import websocket
 P = "tv.lexia.launcher"
 os.makedirs("out", exist_ok=True)
 log = open("out/fragman.txt", "w", encoding="utf-8")
-def adb(*a, t=25, raw=False):
-    try:
-        r = subprocess.run(["adb", *a], capture_output=True, timeout=t).stdout
-        return r if raw else r.decode("utf-8", "replace")
-    except Exception as e: return b"" if raw else str(e)
+def adb(*a, t=25):
+    try: return subprocess.run(["adb", *a], capture_output=True, timeout=t).stdout.decode("utf-8", "replace")
+    except Exception as e: return str(e)
 def sh(*a, **k): return adb("shell", *a, **k)
 T0 = time.time()
 def say(*a):
     s = f"{time.time()-T0:6.1f} " + " ".join(str(x) for x in a); print(s, flush=True); log.write(s + "\n"); log.flush()
-frames = []
-def shot():
-    try: return Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("RGB").resize((480, 270))
-    except Exception: return None
-def watch(name, sec):
-    end = time.time() + sec; was = None
-    while time.time() < end:
-        im = shot()
-        # Resmin sağ yarısı, yazısız yer: değişiyorsa görüntü oynuyor.
-        move = round(sum(ImageStat.Stat(ImageChops.difference(im.crop((250, 40, 470, 150)), was.crop((250, 40, 470, 150)))).mean) / 3, 1) if im and was else "-"
-        top = sh("dumpsys", "activity", "top")
-        v = " ".join(re.findall(r"(?:WebView|TextureView)\{\S+ (?:\S+)", top))
-        codec = sh("dumpsys", "media.resource_manager").count("video-codec")
-        say(name, "hareket", move, "|", v, "| çözücü", codec)
-        if im: frames.append(im); was = im
-        time.sleep(0.8)
-def key(k, w=1.0): sh("input", "keyevent", str(k)); time.sleep(w)
-say("webview", re.findall(r"versionName=\S+", sh("dumpsys", "package", "com.google.android.webview"))[:1], os.environ.get("KIP"))
+V = base64.b64encode(open("scripts/olcum/v.webm", "rb").read()).decode()
+# Sayfa kendi günlüğünü tutar: yarım saniyede bir gizli mi, videonun yeri. Görünür olunca (YouTube'un da yaptığı gibi) oynat denir.
+PUT = """(function(){if(window.__g)return 'var';window.__g=[];var v=document.createElement('video');v.muted=true;v.loop=true;v.style='position:fixed;left:0;top:0;width:160px;height:90px;z-index:9';
+v.src='data:video/webm;base64,%s';document.body.appendChild(v);v.play().catch(function(e){__g.push('hata '+e.name)});
+document.addEventListener('visibilitychange',function(){__g.push(document.hidden?'GİZLİ':'GÖRÜNÜR');if(document.hidden)v.pause();else v.play().catch(function(e){__g.push('hata '+e.name)})});
+setInterval(function(){var q=v.getVideoPlaybackQuality();__g.push((document.hidden?'g':'G')+' '+v.currentTime.toFixed(1)+' kare '+q.totalVideoFrames+(v.paused?' durdu':''))},500);return 'kondu'})()""" % V
+def ev(js):
+    pid = sh("pidof", P).strip()
+    if not pid: return "uygulama yok"
+    subprocess.run(["adb", "forward", "tcp:9222", f"localabstract:webview_devtools_remote_{pid}"], capture_output=True)
+    try:
+        g = [x for x in json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=4)) if x.get("type") == "page"]
+        if not g: return "sayfa yok"
+        w = websocket.create_connection(g[0]["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
+        w.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": js}}))
+        while True:
+            m = json.loads(w.recv())
+            if m.get("id") == 1: break
+        w.close(); return m.get("result", {}).get("result", {}).get("value")
+    except Exception as e: return f"soru: {type(e).__name__}"
+def dump(n):
+    pid = sh("pidof", P).strip(); sh("kill", "-3", pid); time.sleep(2.5)
+    f = sh("ls", "-t", "/data/anr").split()
+    if not f: return say("döküm yok")
+    t = adb("exec-out", "cat", "/data/anr/" + f[0]); keep = []
+    for b in re.split(r"\n(?=\")", t):
+        if "tv.lexia" in b or b.startswith('"main"'): keep.append("\n".join(b.splitlines()[:45]))
+    open(f"out/iplik{n}.txt", "w").write("\n\n".join(keep))
+    say("döküm", n, len(keep))
+def view(): return " ".join(re.findall(r"(?:WebView|TextureView)\{\S+ (\S+)", sh("dumpsys", "activity", "top")))
 adb("logcat", "-c")
 sh("am", "start", "-n", f"{P}/.MainActivity"); time.sleep(9)
 sh("am", "start", "-n", f"{P}/.ExploreActivity")
-watch("ilk", 42)
-for _ in range(3): key(20, 0.8)
-watch("satir", 6)
-for _ in range(3): key(19, 0.6)
-watch("vitrin", 36)
+put = False; none = 0; dumps = 0; got = 0
+while time.time() - T0 < 105:
+    v = view(); r = ev(PUT) if v and not put else ""
+    if r in ("kondu", "var"): put = True
+    say("görünüm", v or "yok", r)
+    none = 0 if v else none + 1
+    if none in (12, 24) and dumps < 2: dumps += 1; dump(dumps)
+    time.sleep(1.5)
+g = ev("JSON.stringify(window.__g||[])")
+try: open("out/video.txt", "w").write("\n".join(json.loads(g)))
+except Exception: say("günlük", str(g)[:200])
+if dumps == 0: dump(9)
+adb("exec-out", "true")
+with open("out/son.png", "wb") as f: subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=f, timeout=25)
 open("out/cokme.txt", "w").write(sh("logcat", "-d", "-b", "crash"))
-g = adb("logcat", "-d", "-v", "time")
-pid = sh("pidof", P).strip()
-open("out/gunluk.txt", "w").write("\n".join(l[:240] for l in g.splitlines() if f"({pid:>5})" in l and re.search(r"Exo|Codec|codec|chromium|cr_|Texture|Renderer|Buffer|Error|rror", l))[-24000:])
-n = 6
-sheet = Image.new("RGB", (480 * n, 270 * ((len(frames) + n - 1) // n)))
-for i, f in enumerate(frames): sheet.paste(f, ((i % n) * 480, (i // n) * 270))
-sheet.save("out/hepsi.png")

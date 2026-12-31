@@ -15,35 +15,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  derle:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        dal: [ana, yeni]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.dal == 'ana' && 'main' || github.sha }}
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: 8.13 }
-      # Yalnız bu geçici derlemede: sanal Android'in kendi işlemcisi (yayındaki sürüm değişmez).
-      - run: sed -i 's/listOf("armeabi-v7a")/listOf("x86", "x86_64")/' app/build.gradle.kts && grep -n abiFilters app/build.gradle.kts
-      - run: gradle --no-daemon -q :app:assembleFullDebug
-      - run: cp $(find app/build/outputs/apk -name '*.apk' | head -1) app.apk && ls -la app.apk
-      - uses: actions/upload-artifact@v4
-        with: { name: "apk-${{ matrix.dal }}", path: app.apk, retention-days: 1, overwrite: true }
   measure:
-    needs: derle
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        dal: [ana, yeni]
-        yol: [kendi, gomulu]
+        dal: [yeni]
+        yol: [kendi1, kendi2, gomulu1, gomulu2, gomulu3]
     env:
       KIP: fragman-${{ matrix.yol }}-${{ matrix.dal }}
     steps:
@@ -53,7 +32,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: actions/download-artifact@v4
-        with: { path: apk }
+        with: { path: apk, run-id: 52909485769, github-token: "${{ github.token }}" }
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -67,7 +46,7 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: false
-          script: pip install -q pillow; cp apk/apk-${{ matrix.dal }}/app.apk app.apk && bash scripts/olcum/fragman.sh
+          script: pip install -q websocket-client; cp apk/apk-${{ matrix.dal }}/app.apk app.apk && bash scripts/olcum/fragman.sh
       - name: Results
         if: always()
         run: |
@@ -81,7 +60,7 @@ jobs:
           import glob,os
           from PIL import Image
           for f in glob.glob('out/*.png'):
-              try: Image.open(f).convert('RGB').resize((2880, int(2880*Image.open(f).height/Image.open(f).width))).save(os.environ['S']+'/'+os.path.basename(f)[:-4]+'.jpg',quality=70)
+              try: Image.open(f).convert('RGB').resize((960,540)).save(os.environ['S']+'/'+os.path.basename(f)[:-4]+'.jpg',quality=70)
               except Exception as e: print(f,e)
           "
           done
