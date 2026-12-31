@@ -160,6 +160,19 @@ object LeXiaPlaybackSecurity {
         return keepsCredentials(from, to) || headers.all { (name, value) -> isHarmless(name, value) }
     }
 
+    private class AtHome(val home: HttpUrl, all: Map<String, String>) : Map<String, String> by all
+
+    /** [headers] of the film at [url], for a reader that also asks what the film's list names: see [goingTo]. */
+    fun atHome(url: String, headers: Map<String, String>): Map<String, String> =
+        url.toHttpUrlOrNull()?.let { AtHome(it, headers) } ?: headers
+
+    /** Those of [headers] that go to [url]: away from the film's own site only the harmless ones. */
+    fun goingTo(url: String, headers: Map<String, String>): Map<String, String> {
+        val home = (headers as? AtHome)?.home ?: return headers
+        val to = url.toHttpUrlOrNull()
+        return if (to != null && keepsCredentials(home, to)) headers else headers.filter { (name, value) -> isHarmless(name, value) }
+    }
+
     /** Those of the client's own [headers] that go on this step of the request. */
     fun headersForHop(headers: Map<String, String>, chain: Interceptor.Chain): Map<String, String> =
         if (left(chain)) headers.filter { (name, value) -> isHarmless(name, value) }

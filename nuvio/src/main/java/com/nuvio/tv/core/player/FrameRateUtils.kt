@@ -1316,6 +1316,7 @@ object FrameRateUtils {
         isCancelled: () -> Boolean = NEVER_CANCELLED
     ): HttpRangeFetchResult {
         if (isCancelled()) return HttpRangeFetchResult(success = false)
+        val headers = com.nuvio.tv.LeXiaPlaybackSecurity.goingTo(url, headers) // LeXia: login headers stay on their site
         val requestBuilder = okhttp3.Request.Builder()
             .url(url)
             .header("Range", rangeHeader)
@@ -1802,6 +1803,7 @@ object FrameRateUtils {
         isCancelled: () -> Boolean
     ): ByteArray? {
         if (isCancelled()) return null
+        val headers = com.nuvio.tv.LeXiaPlaybackSecurity.goingTo(url, headers) // LeXia: login headers stay on their site
         val rangeStart = rangeHeader.substringAfter("bytes=", "")
             .substringBefore('-').toLongOrNull() ?: return null
         val request = try {
@@ -1856,6 +1858,7 @@ object FrameRateUtils {
         isCancelled: () -> Boolean = NEVER_CANCELLED
     ): ByteArray? {
         if (isCancelled()) return null
+        val headers = com.nuvio.tv.LeXiaPlaybackSecurity.goingTo(url, headers) // LeXia: login headers stay on their site
         val request = try {
             val requestBuilder = okhttp3.Request.Builder().url(url)
             if (headers.none { it.key.equals("User-Agent", ignoreCase = true) }) {
@@ -2109,6 +2112,7 @@ object FrameRateUtils {
         playlistFile: java.io.File?,
         isCancelled: () -> Boolean
     ): FrameRateDetection? {
+        val headers = com.nuvio.tv.LeXiaPlaybackSecurity.atHome(playlistUrl, headers) // LeXia: the list names other sites too
         var currentUrl = playlistUrl
         val isInlineDataUri = parseUriScheme(playlistUrl) == "data"
         var playlistText: String = playlistFile?.let(::readPlaylistTextIfPlaylist)
