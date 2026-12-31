@@ -113,6 +113,13 @@ internal class TubeInside private constructor() {
         const val FRAME_JS = """(function(){
             if(window.top===window||location.pathname.indexOf('/embed/')!==0)return;
             var sheet=null,id='',track=null,on=null,CC='lexia-cc',most='',told='';
+            // H.264 only: every TV's picture chip takes it, and it has the same 1080p. AV1 and VP9, which YouTube sends
+            // first, may be worked out on the processor: trailers opened late and stuttered (kullanıcı, 31 Aralık).
+            (function(){try{var M=window.MediaSource,no=/av01|vp0?9/i;if(!M||!M.isTypeSupported('video/mp4; codecs="avc1.640028"'))return;
+              var t=M.isTypeSupported.bind(M);M.isTypeSupported=function(m){return !no.test(m)&&t(m);};
+              var e=HTMLMediaElement.prototype,p=e.canPlayType;e.canPlayType=function(m){return no.test(m)?'':p.call(this,m);};
+              var c=navigator.mediaCapabilities;if(c&&c.decodingInfo){var d=c.decodingInfo.bind(c);c.decodingInfo=function(q){
+                return q&&q.video&&no.test(q.video.contentType)?Promise.resolve({supported:false,smooth:false,powerEfficient:false}):d(q);};}}catch(x){}})();
             // Hidden, not covered: what is not drawn costs the TV nothing.
             var css='*{visibility:hidden!important}html,body{background:#000!important}video{visibility:visible!important}'+
               'html.'+CC+' .ytp-caption-window-container *{visibility:visible!important}';
