@@ -10,15 +10,7 @@ Kullanıcı afterlight.stream'in görünümünü beğendi, 13 çizimi onayladı 
 - Platform kartında gerçek logo (`PlatformMark`; kullanıcı istedi). pick.json'daki "HBO Max" logosu BluTV'nin, kullanılmaz.
 
 ## Durum
-Kullanıcı (31 Aralık): "görünümü değişmeyen yer kalmasın, her yer daha iyi olmalı"; durmadan, beklemeden; hiçbir özellik atlanmaz, geliştirilebilir. "Takip et" düğmeleri görünür olacak.
-- [x] Ana ekran, uygulama çekmecesi, Filmler, Diziler, Platformlar, Yerli Diziler
-- [~] "Güncelleme geldi" düğmesi (`UpdateCapsule`) ve bildirim şeridi (`NoticeCapsule`)
-- [~] Film/dizi sayfası (`DetailActivity`): açılış kartı kalktı, tek sayfa, `Shades.HOME`; Takip et adıyla durur
-- [ ] Kaynaklar (`MediaSourcePickerActivity`), kişi sayfası, fragman sayfası, film oynatıcısı (`LeXiaPlayerUi.kt`)
-- [ ] Arama, Kütüphanem, Takvim, Ayarlar, bildirim paneli, pencereler (`Dialogs`, `Glass`)
-- [ ] Uyku ekranı (`SaverActivity`, `SaverExtras`, `SaverWords`, `PageSaver`)
-- [ ] Sinema Gecesi, Hafta Sonu, Afiş Duvarı, Düello, Sahne, Resmini seç, Platformda bu ay, Eklentiler, Kurulum, Ana ekran rehberi, SafeActivity, `AppsActivity`, uygulama değiştirici
-- [ ] CLAUDE.md görünüm kuralları, HISTORY, bütün testler, yayın, kullanıcıya kısa anlatım
+Bütün ekranlar yeni görünümde ve cila turu yapıldı (31 Aralık). Kalan: yayın, TV'de deneme, kullanıcının TV'den bildirdikleri. Arşivi genişletmek ancak kullanıcı açınca konuşulur.
 
 Çizim: `LEXIA_LIST=pick.json … --tests '*HomeShotsTest'` → `app/build/shots/ana-*.png`.
 

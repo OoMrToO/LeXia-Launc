@@ -317,7 +317,7 @@ internal class OpenPoster(
         c.tint(tone)
         name.text = p.title
         // Its own logo in the name's place, once it is in.
-        LogoName.of(activity, ui, p, name, logo, LogoName.Place.SLIM, on = { name.text == p.title })
+        LogoName.of(activity, ui, p, name, logo, LogoName.Place.OPENED, on = { name.text == p.title })
         facts.text = p.details(2)
         cover.setImageDrawable(picture(from))
         cover.layoutParams = (cover.layoutParams as FrameLayout.LayoutParams).also {

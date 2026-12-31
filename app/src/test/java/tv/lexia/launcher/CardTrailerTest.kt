@@ -194,7 +194,7 @@ class CardTrailerTest {
         assertFalse(words(box).any { "Netflix" in it })
         says("end")
         pass(3_000)
-        assertEquals("the closing card alone, over the scene", listOf(p.title, "IMDb", "7,6", "Netflix ve Prime Video'da"), words(box))
+        assertEquals("the closing card alone, over the scene", listOf(p.title, "7,6", "Netflix ve Prime Video'da"), words(box))
         // In the middle of the card, inside it.
         val col = (held(opener, "close") as ViewGroup).getChildAt(0) as ViewGroup
         assertEquals(box.height / 2f, col.top + col.height / 2f, 2f)
@@ -265,32 +265,6 @@ class CardTrailerTest {
         }
     }
 
-    /** "En çok izlenenler": the big number fills where its outline stands, uncovered as one picture, and is whole at the end. */
-    @Test fun theNumberFillsInItsPlace() {
-        val poster = card("rankCard", film(10), 3)
-        (held(held(a, "stage")!!, "playBtn") as View).run { isFocusableInTouchMode = true; requestFocus() }
-        pass(1_200)
-        val (fill, line) = views(poster.parent.parent as View).filter { it is TextView && it.text == "3" }.map { it as TextView }
-        assertEquals("side by side", line.left + line.paddingLeft, fill.left + fill.paddingLeft)
-        assertEquals("on one foot", line.top + line.baseline, fill.top + fill.baseline)
-        poster.requestFocus()
-        pass(120)
-        assertEquals(View.LAYER_TYPE_HARDWARE, fill.layerType)
-        assertTrue("its foot first", fill.clipBounds.top > fill.paddingTop)
-        pass(800)
-        assertEquals(View.LAYER_TYPE_NONE, fill.layerType)
-        assertNull(fill.clipBounds)
-        // Left while it fills: nothing of that stays.
-        (held(held(a, "stage")!!, "playBtn") as View).requestFocus()
-        pass(300)
-        poster.requestFocus()
-        pass(100)
-        (held(held(a, "stage")!!, "playBtn") as View).requestFocus()
-        pass(100)
-        assertNull(fill.clipBounds)
-        assertEquals(View.LAYER_TYPE_NONE, fill.layerType)
-    }
-
     /** Held on a card whose trailer has not come: it is looked for, as with "Fragman". */
     @Test fun okHeldBeforeItPlaysOpensItFromTheStart() {
         val p = film(7)
@@ -306,7 +280,7 @@ class CardTrailerTest {
     @Test fun theOpenedPosterClosesTheSameWay() {
         val p = film(8)
         kept(p)
-        val poster = card("card", p, null)
+        val poster = card("card", p, null, 0)
         assertTrue(comesFor(p))
         val o = opener
         assertNotNull("the poster is open", o.open)

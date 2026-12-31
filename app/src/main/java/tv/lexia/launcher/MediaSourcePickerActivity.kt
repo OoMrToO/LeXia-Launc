@@ -3208,7 +3208,7 @@ class MediaSourcePickerActivity : Activity() {
         card.addView(ui.text(title, 38, C.TEXT, 800).apply { letterSpacing = -0.03f })
         card.addView(ui.text(description, 23, C.TEXT2, 500).apply {
             setLineSpacing(0f, 1.26f)
-            maxWidth = ui.u(900)
+            maxWidth = ui.u(720)
         }, ui.ll(ui.wrap, ui.wrap, top = 12))
         content.addView(card, ui.ll(ui.match, ui.wrap, top = 10, bottom = 12))
         if (!Fx.lite) {

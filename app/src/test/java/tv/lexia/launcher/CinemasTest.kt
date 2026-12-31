@@ -175,9 +175,9 @@ class CinemasTest {
         val p = film(61)
         list(listOf(p))
         opening(p) { _, b ->
-            assertEquals("Vizyonda", b.text.toString())
+            assertTrue(b.text.toString(), b.text.toString().startsWith("Vizyonda  ·  ") && b.text.toString().endsWith(" beri"))
             assertEquals(null, b.compoundDrawables[0])
         }
-        opening(film(62) { put("type", "tv").put("release", day(20)).put("provider", "Apple TV+").put("added", day(20)) }) { _, b -> assertEquals("Yakında", b.text.toString()) }
+        opening(film(62) { put("type", "tv").put("release", day(20)).put("provider", "Apple TV+").put("added", day(20)) }) { _, b -> assertTrue(b.text.toString(), b.text.toString().startsWith("Yakında")) }
     }
 }

@@ -162,7 +162,10 @@ class BehindTest {
     @Suppress("UNCHECKED_CAST") private val pictures get() = (stage.get("pictures") as Array<ImageView>).toList()
     private fun name() = (stage.get("title") as TextView).let { if (it.visibility == View.VISIBLE) it.text.toString() else "" }
 
-    /** Keşfet's showcase with film 1 in the rows chosen, its picture on the page. */
+    /** The showcase turns to [p]. */
+    private fun go(p: Pick) = ExploreStage::class.java.getDeclaredMethod("show", Pick::class.java).apply { isAccessible = true }.invoke(stage, p)
+
+    /** Keşfet's showcase with film 1, its picture on the page. */
     private fun kesfet() {
         onDisk("/fon1.png")
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -170,7 +173,7 @@ class BehindTest {
         stage = ExploreStage(a, Ui(a), frame)
         frame.addView(stage.panel, FrameLayout.LayoutParams(-1, 560))
         a.setContentView(frame)
-        stage.focusOn(film(1))
+        go(film(1))
         darkest(pictures) { light(pictures) > 250 }
         assertEquals("Film 1", name())
     }
@@ -179,27 +182,27 @@ class BehindTest {
         kesfet()
         onDisk("/fon2.png")
         val first = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
-        stage.focusOn(film(2))
+        go(film(2))
         val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("half way as light as before: $least of 255", least >= 250)
         darkest(pictures) { name() == "Film 2" }
         assertEquals("Film 2", name())
         val second = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
         Img.clear()
-        stage.focusOn(film(1))
+        go(film(1))
         assertEquals("the last film's picture under the new name, frames", 0, early(pictures, "Film 1", second, { come(stage) }) { stage.get("title") as View })
     }
 
     @Test fun kesfetAFilmWithoutAPictureDoesNotKeepTheLastOnes() {
         kesfet()
-        stage.focusOn(film(3, backdrop = ""))
+        go(film(3, backdrop = ""))
         darkest(pictures) { name() == "Film 3" }
         assertEquals("the last film's picture under the new name", 0, light(pictures))
     }
 
     @Test fun kesfetAPictureThatDoesNotComeNeither() {
         kesfet()
-        stage.focusOn(film(4))
+        go(film(4))
         darkest(pictures) { name() == "Film 4" }
         assertEquals("the last film's picture under the new name", 0, light(pictures))
     }
@@ -209,7 +212,7 @@ class BehindTest {
         kesfet()
         val first = pictures.maxBy { it.alpha }.let(Img::bitmapOf)
         onDisk("/fon5.png", "w300")
-        stage.focusOn(film(5))
+        go(film(5))
         val least = darkest(pictures) { pictures.any { it.alpha > 0f && Img.bitmapOf(it) !== first } }
         assertTrue("$least of 255", least >= 250)
         assertEquals("Film 5", name())
@@ -232,7 +235,7 @@ class BehindTest {
         val back = listOf(a.backdrop)
         fun name() = said(a.get("heroTitle"))
         darkest(back) { light(back) > 250 && name().startsWith("Film") }
-        val cards = views(a.window.decorView).filter { it.isFocusable && it is FrameLayout && it.width == 150 }
+        val cards = views(a.window.decorView).filter { it.isFocusable && it is FrameLayout && it.width == 170 }
         fun go(n: Int) = cards[films.indexOfFirst { it.title == "Film $n" }].requestFocus()
         go(1)
         darkest(back) { light(back) > 250 && name() == "Film 1" }

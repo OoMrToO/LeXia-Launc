@@ -147,6 +147,14 @@ class FilmLogosTest {
         return list
     }
 
+    /** The list's films as series: Keşfet has its showcase on "Diziler". */
+    private fun series(): Intent {
+        val o = JSONObject(PickFile.file(app).readText().replace("\"type\":\"movie\"", "\"type\":\"tv\""))
+        PickFile.file(app).writeText(o.toString())
+        PickFile.wrote(app, o)
+        return Intent(app, ExploreActivity::class.java).putExtra(ExploreActivity.EXTRA_TAB, "tv")
+    }
+
     private fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList()
     private fun settle(ms: Long) = repeat((ms / 16).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)); Thread.sleep(3) }
     private fun lit(v: View): Float = generateSequence(v) { it.parent as? View }.fold(1f) { a, p -> a * p.alpha }
@@ -230,7 +238,7 @@ class FilmLogosTest {
     @Test fun thereIsAirUnderIt() {
         for (open in listOf<(Pick) -> View>(
             { p -> page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)).also { settle(1_600) }.window.decorView },
-            { page(ExploreActivity::class.java).also { settle(1_600) }.window.decorView }
+            { page(ExploreActivity::class.java, series()).also { settle(1_600) }.window.decorView }
         )) {
             Img.clear()
             val root = open(films(3.5f)[0])
@@ -345,7 +353,7 @@ class FilmLogosTest {
     @Test fun haftaSonuEsit() = even { val a = page(WeekendActivity::class.java); views(a.window.decorView).first { it.contentDescription == "Başla" }.performClick(); settle(1_600); a.window.decorView }
     @Test fun filmGirisiEsit() = even { p -> page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString())).window.decorView }
     @Test fun filmSayfasiEsit() = even { p -> page(DetailActivity::class.java, Intent(app, DetailActivity::class.java).putExtra("film", p.toJson().toString()).putExtra("full", true)).also { settle(1_600) }.window.decorView }
-    @Test fun kesfetEsit() = even { page(ExploreActivity::class.java).also { settle(1_600) }.window.decorView }
+    @Test fun kesfetEsit() = even { page(ExploreActivity::class.java, series()).also { settle(1_600) }.window.decorView }
     @Test fun anaEkranEsit() = even { home().window.decorView }
     @Test fun anaEkranSatirlariEsit() = even { val a = home(); card(a) { it.getTag(R.id.lexia_pick) != null }; a.window.decorView }
 }

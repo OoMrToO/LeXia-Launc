@@ -222,6 +222,7 @@ class DuelActivity : Activity() {
         frame.addView(scene, ui.fl(ui.match, ui.match))
         val w = resources.displayMetrics.widthPixels
         // Like a cinema screen opening: the picture grows from the middle, then drifts slowly closer.
+        winner = img
         img.scaleX = 0.82f
         img.scaleY = 0.82f
         // As the home screen's film: at the top right, melting into the page where the words are.
@@ -293,6 +294,14 @@ class DuelActivity : Activity() {
         col.animate().alpha(1f).translationY(0f).setDuration(D.SLOW).start()
         row.getChildAt(0)?.requestFocus()
         Sound.event(Sound.ADD)
+    }
+
+    /** The winner's picture, coming slowly closer; not behind another page. */
+    private var winner: ImageView? = null
+
+    override fun onPause() {
+        super.onPause()
+        winner?.animate()?.cancel()
     }
 
     override fun finish() {

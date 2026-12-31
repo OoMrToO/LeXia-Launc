@@ -522,30 +522,6 @@ class Ui(private val ctx: Context) {
     /** LeXia's Liquid Glass plate: translucent, a sheen at the top, a rim of light (see [LiquidGlass]). */
     fun glass(fill: Int, radius: Number, rim: Number = 2, strength: Float = 1f): LiquidGlass =
         LiquidGlass(fill, uf(radius), maxOf(1f, uf(rim)), strength = strength)
-
-    fun iconButton(res: Int, size: Int = 64): FrameLayout {
-        val box = FrameLayout(ctx)
-        box.isFocusable = true
-        box.isClickable = true
-        val img = ImageView(ctx)
-        img.setImageResource(res)
-        val pad = u(size * 0.24f)
-        img.setPadding(pad, pad, pad, pad)
-        box.addView(img, fl(match, match))
-        val on = round(Color.WHITE, size / 2)
-        val off = round(Color.argb(23, 255, 255, 255), size / 2, 1, Color.argb(36, 255, 255, 255))
-        fun style(f: Boolean) {
-            box.background = if (f) on else off
-            img.setColorFilter(if (f) C.INK else C.TEXT, PorterDuff.Mode.SRC_IN)
-        }
-        style(false)
-        box.setOnFocusChangeListener { _, f ->
-            style(f)
-            lift(box, f, 1.12f, 16)
-        }
-        box.layoutParams = ll(u(size), u(size), left = 18)
-        return box
-    }
 }
 
 /** [s] in Turkish capitals, a platform's name as it writes itself: "NETFLIX · DÜN GELDİ" (tabii is Turkish: "TABİİ"). */

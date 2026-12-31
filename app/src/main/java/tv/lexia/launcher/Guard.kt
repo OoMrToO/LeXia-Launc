@@ -154,15 +154,15 @@ class SafeActivity : Activity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_VERTICAL
-        col.setPadding(px(160), 0, px(160), 0)
-        // The home screen's dark, a soft light in LeXia's pink behind the words; plain drawables only.
+        col.setPadding(px(84), 0, px(84), 0)
+        // The home screen's dark, a soft light in LeXia's lime behind the words; plain drawables only.
         col.background = android.graphics.drawable.LayerDrawable(arrayOf(
             GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-                Color.parseColor("#1A1F29"), Color.parseColor("#0A0B0E"), Color.BLACK
+                Color.parseColor("#1D2029"), C.BG, C.BG
             )),
             GradientDrawable().apply {
                 gradientType = GradientDrawable.RADIAL_GRADIENT
-                colors = intArrayOf(Color.argb(46, 255, 77, 141), Color.TRANSPARENT)
+                colors = intArrayOf(Color.argb(26, 0xD2, 0xFC, 0x58), Color.TRANSPARENT)
                 gradientRadius = px(900).toFloat()
                 setGradientCenter(0.2f, 0.45f)
             }
@@ -173,7 +173,7 @@ class SafeActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size).toFloat())
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        col.addView(text("LEXIA LAUNCHER", 20, Color.parseColor("#FF8FB8"), true).apply { letterSpacing = 0.12f })
+        col.addView(text("LEXIA LAUNCHER", 20, C.LIME, true).apply { letterSpacing = 0.12f })
         col.addView(text("LeXia açılırken sorun çıktı", 60, Color.WHITE, true).apply { letterSpacing = -0.02f }, lp(px(14)))
         col.addView(
             text(
@@ -203,7 +203,7 @@ class SafeActivity : Activity() {
         it.rightMargin = (24 * resources.displayMetrics.widthPixels / 1920f).toInt()
     }
 
-    /** A rounded button as LeXia's: white with dark words while chosen; [main] filled in LeXia's pink. */
+    /** A rounded button as LeXia's: white with dark words while chosen; [main] in LeXia's lime. */
     private fun button(label: String, main: Boolean = false, click: () -> Unit): TextView {
         val s = resources.displayMetrics.widthPixels / 1920f
         val b = TextView(this)
@@ -217,17 +217,15 @@ class SafeActivity : Activity() {
             b.background = if (f) GradientDrawable().apply {
                 cornerRadius = 40 * s
                 setColor(Color.WHITE)
-            } else if (main) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
-                Color.parseColor("#D9487E"), Color.parseColor("#8A2E58")
-            )).apply {
+            } else if (main) GradientDrawable().apply {
                 cornerRadius = 40 * s
-                setStroke(maxOf(1, (2 * s).toInt()), Color.argb(70, 255, 255, 255))
+                setColor(C.LIME)
             } else GradientDrawable().apply {
                 cornerRadius = 40 * s
                 setColor(Color.argb(34, 255, 255, 255))
                 setStroke(maxOf(1, (2 * s).toInt()), Color.argb(50, 255, 255, 255))
             }
-            b.setTextColor(if (f) Color.parseColor("#101114") else Color.WHITE)
+            b.setTextColor(if (f) Color.parseColor("#101114") else if (main) C.ON_LIME else Color.WHITE)
             val to = if (f) 1.06f else 1f
             b.animate().scaleX(to).scaleY(to).setDuration(160).start()
         }

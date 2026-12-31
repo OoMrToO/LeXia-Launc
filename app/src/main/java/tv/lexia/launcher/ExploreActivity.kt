@@ -199,7 +199,7 @@ class ExploreActivity : Activity() {
             a.overridePendingTransition(R.anim.lx_in, R.anim.lx_out)
         }
 
-        private const val MAX = 30
+        private const val MAX = 35
         /** Narrowed ("Süz", a platform): posters in a row, and how many rows the screen shows at once. */
         private const val GRID_COLS = 6
         /** A poster: six stand side by side. */
@@ -1874,7 +1874,7 @@ class ExploreActivity : Activity() {
     private var rowsWait = false
 
     /**
-     * The next 30 onto the page (30 at first), then a "30 daha göster" card if more are left. The rows the screen shows
+     * The next [MAX] onto the page (as many at first; with the "daha göster" card they fill their rows), then that card if more are left. The rows the screen shows
      * at once, the others a little later ([LaterCards]), as on Keşfet itself: all thirty were made before the first showed
      * (31 Aralık).
      */

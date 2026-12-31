@@ -19,12 +19,6 @@ import java.util.Locale
  */
 internal object HomeLook {
 
-    /** Dark from the right edge, where the words stand; nothing over the left of the picture. */
-    fun rightShade(ui: Ui): GradientDrawable = ui.gradient(
-        GradientDrawable.Orientation.RIGHT_LEFT,
-        Color.argb(205, 0, 0, 0), Color.argb(150, 0, 0, 0), Color.argb(55, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0)
-    )
-
     /** The film's name where it has no logo. ([c], the film's colour, no longer paints it.) */
     fun tintTitle(t: TextView, c: Int) {
         // A big name with no logo: white, close-set, with a soft edge for a bright picture (31 Aralık).

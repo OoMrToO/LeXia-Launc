@@ -120,7 +120,7 @@ class PersonActivity : Activity() {
         head.clipToPadding = false
         head.gravity = Gravity.BOTTOM
         head.setPadding(0, ui.u(70), 0, 0)
-        head.minimumHeight = screenH - ui.u(510)
+        head.minimumHeight = screenH - ui.u(556)
         val info = ui.vbox()
         info.clipChildren = false
         info.clipToPadding = false

@@ -767,9 +767,24 @@ class DetailActivity : Activity(), Leave.Page {
         // Under the whole frost nothing can be seen: the TV is not made to paint it either.
         val seen = if (g >= 1f && frost.drawable != null) View.INVISIBLE else View.VISIBLE
         if (behind.visibility != seen) behind.visibility = seen
-        val t = ((y - screenH * 0.42f) / (screenH * 0.14f)).coerceIn(0f, 1f)
-        stuck.alpha = t
-        stuck.translationY = -ui.uf(18) * (1 - t)
+        // The film's name once "İzle" has gone by: before that it stood over the buttons, half seen.
+        val gone = y > 0 && y >= playEnds() - stuck.height
+        if (gone != named) {
+            named = gone
+            if (Fx.lite) { stuck.alpha = if (gone) 1f else 0f; stuck.translationY = 0f }
+            else stuck.animate().alpha(if (gone) 1f else 0f).translationY(if (gone) 0f else -ui.uf(18)).setDuration(D.FAST).start()
+        }
+    }
+
+    /** The strip with the film's name is out ([standAt]). */
+    private var named = false
+
+    /** Where the page's first line of buttons ends, from the page's own beginning. */
+    private fun playEnds(): Int {
+        var v: View = heroButtons ?: return resources.displayMetrics.heightPixels / 2
+        var y = v.height
+        while (v !== scroll) { y += v.top; v = v.parent as? View ?: break }
+        return y
     }
 
     /** The opening's moving parts; the first key ends them (nothing waits for an animation). */

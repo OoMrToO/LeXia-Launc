@@ -166,8 +166,14 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         text.clipToPadding = false
         panel.clipChildren = false
         panel.clipToPadding = false
-        panel.addView(text, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(FOOT) })
-        panel.addView(strip.view, ui.fl(ui.wrap, ui.u(HomeStrip.HIGH), Gravity.BOTTOM or Gravity.END).apply { bottomMargin = ui.u(FOOT - 2) })
+        // Always as high as the whole showcase, whatever is left of the panel: İzle stands ready under a closed one too (a page
+        // opened on its rows had never laid it out, and "up" from the first row went past it to the menu).
+        val hold = FrameLayout(activity)
+        hold.clipChildren = false
+        hold.clipToPadding = false
+        panel.addView(hold, ui.fl(ui.match, ui.u(BIG), Gravity.BOTTOM))
+        hold.addView(text, ui.fl(ui.match, ui.wrap, Gravity.BOTTOM or Gravity.START).apply { bottomMargin = ui.u(FOOT) })
+        hold.addView(strip.view, ui.fl(ui.wrap, ui.u(HomeStrip.HIGH), Gravity.BOTTOM or Gravity.END).apply { bottomMargin = ui.u(FOOT - 2) })
         // Nothing of it before there is a title to show.
         panel.visibility = View.GONE
         TrailerCaptions.style(captions, ui)
@@ -176,7 +182,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         captions.setBottomPaddingFraction(0f)
         val clp = ui.fl(ui.match, ui.u(LINES_HIGH), Gravity.BOTTOM)
         clp.setMargins(ui.u(LINES_LEFT), 0, 0, ui.u(150))
-        panel.addView(captions, clp)
+        hold.addView(captions, clp)
         buildButtons()
     }
 
@@ -325,7 +331,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
         // The buttons and lines follow at once, whatever the size does: before, a quick change
         // back (a tab for a moment, then a card: back from a film page) returned early below and
         // left İzle and Fragman showing, the showcase growing, while the remote was on the rows.
-        buttons.visibility = if (big) View.VISIBLE else View.GONE
+        buttons.visibility = if (big) View.VISIBLE else View.INVISIBLE
         // (Its own alpha belongs to the words coming in.)
         for (i in 0 until panel.childCount) panel.getChildAt(i).animate().alpha(if (big) 1f else 0f).setDuration(if (Fx.lite) 0 else if (big) 300 else 160).start()
         val h = ui.u(if (big) BIG else SMALL)
@@ -367,14 +373,14 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
             panel.alpha = 1f
             return
         }
-        // The showcase: the name first, then the facts, then the story, each rising a little.
+        // The showcase, once the picture leads: the name first, then the facts, then the story, each rising a little.
         panel.alpha = 1f
         val rise = ui.u(16).toFloat()
         lines.forEachIndexed { i, v ->
             v.animate().cancel()
             v.alpha = 0f
             v.translationY = rise
-            v.animate().alpha(1f).translationY(0f).setStartDelay(i * 110L).setDuration(480)
+            v.animate().alpha(1f).translationY(0f).setStartDelay(90 + i * 110L).setDuration(480)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
         }
     }

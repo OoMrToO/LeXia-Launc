@@ -134,28 +134,6 @@ object Fx {
     }
 
     /**
-     * Vibrancy (tvOS): a quiet line of text over a picture takes a little of the picture's colour
-     * instead of plain grey, keeping [base]'s see-through. [tone] 0 (no colour found) brings back
-     * [base]. The change glides; nothing on weak TVs.
-     */
-    fun vibrant(t: TextView, base: Int, tone: Int) {
-        val target = if (tone == 0 || lite) base
-            else (base and 0xFF000000.toInt()) or (blend(Color.WHITE, tone, 0.32f) and 0x00FFFFFF)
-        val from = t.currentTextColor
-        if (from == target) return
-        (t.getTag(R.id.lexia_tone) as? android.animation.ValueAnimator)?.cancel()
-        if (lite || !t.isAttachedToWindow) {
-            t.setTextColor(target)
-            return
-        }
-        val a = android.animation.ValueAnimator.ofArgb(from, target)
-        a.duration = 500
-        a.addUpdateListener { t.setTextColor(it.animatedValue as Int) }
-        t.setTag(R.id.lexia_tone, a)
-        a.start()
-    }
-
-    /**
      * A thin, slanted light crosses a film's logo once, only over its letters (as on a poster
      * catching the light). Nothing on weak TVs.
      */

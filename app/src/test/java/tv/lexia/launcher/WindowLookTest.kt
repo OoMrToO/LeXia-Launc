@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -155,7 +156,7 @@ class WindowLookTest {
 
     @Test fun theGuidesCardsAreOfOneHeight() {
         val a = Robolectric.buildActivity(HomeGuideActivity::class.java).setup().get(); idle(400)
-        val cards = views(a.window.decorView).filter { it.background is LiquidGlass && it.width > 300 && it.height > 150 }
+        val cards = views(a.window.decorView).filter { it.background is GradientDrawable && it.width in 300..1200 && it.height > 150 }
         assertTrue("${cards.size}", cards.size >= 2)
         assertEquals("${cards.map { it.height }}", 1, cards.map { it.height }.distinct().size)
         whole(a.window.decorView, words(a.window.decorView, "Ayarları aç"))

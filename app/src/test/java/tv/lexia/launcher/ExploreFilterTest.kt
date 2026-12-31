@@ -75,28 +75,28 @@ class ExploreFilterTest {
         val now = names(a)
         assertTrue("hemen: ${now.size}", now.size in 7..14)
         idle(4_000)
-        assertEquals((0 until 30).map { "Film $it" } + "daha", names(a))
-        assertEquals(listOf(7, 7, 7, 7, 3), lines(a).map { it.childCount })
+        assertEquals((0 until 35).map { "Film $it" } + "daha", names(a))
+        assertEquals(listOf(6, 6, 6, 6, 6, 6), lines(a).map { it.childCount })
     }
 
     @Test fun nothingIsMissingWhereTheRemoteGoes() {
         val a = page(40)
         for (r in 0 until 5) {
             val line = lines(a)[r]
-            if (r < 4) assertEquals("satır $r", 7, line.childCount)
+            if (r < 4) assertEquals("satır $r", 6, line.childCount)
             assertTrue((line.getChildAt(0).tag as View).requestFocus())
             assertTrue("satır $r altında", r == 4 || lines(a)[r + 1].childCount > 0)
         }
         idle(4_000)
-        assertEquals((0 until 30).map { "Film $it" } + "daha", names(a))
-        // "30 daha göster": the ten left go on in the same row, and the remote stands on the first of them.
+        assertEquals((0 until 35).map { "Film $it" } + "daha", names(a))
+        // "daha göster": the five left go on in the same row, and the remote stands on the first of them.
         val more = lines(a).last().let { it.getChildAt(it.childCount - 1).tag as View }
         more.requestFocus()
         val went = ArrayList<String?>()
         a.window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> went.add((now?.getTag(R.id.lexia_pick) as? Pick)?.title) }
         more.performClick()
         // Straight there: it fell to the page's top on the way, and the page jumped.
-        assertEquals(listOf("Film 30"), went.toList())
+        assertEquals(listOf("Film 35"), went.toList())
         idle(4_000)
         assertEquals((0 until 40).map { "Film $it" }, names(a))
     }
@@ -118,17 +118,17 @@ class ExploreFilterTest {
 
     /** "Daha fazla" brought nothing: it goes with the row it had to itself, and the remote stands on the last film. */
     @Test fun nothingMoreLeavesTheRemoteOnTheLastFilm() {
-        val a = page(14)
+        val a = page(12)
         fun more() = ExploreActivity::class.java.getDeclaredMethod("addMoreCard").apply { isAccessible = true }.invoke(a)
         field(a, "tmdbDone").set(a, false)
         more()
-        assertEquals(listOf(7, 7, 1), lines(a).map { it.childCount })
-        (lines(a)[2].getChildAt(0).tag as View).requestFocus()
+        assertEquals(listOf(6, 6, 1), lines(a).map { it.childCount })
+        (lines(a).last().getChildAt(0).tag as View).requestFocus()
         val went = ArrayList<String?>()
         a.window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> went.add((now?.getTag(R.id.lexia_pick) as? Pick)?.title) }
         field(a, "tmdbDone").set(a, true)
         ExploreActivity::class.java.getDeclaredMethod("addTmdb", List::class.java, Boolean::class.java).apply { isAccessible = true }.invoke(a, emptyList<Pick>(), true)
-        assertEquals(listOf("Film 13"), went.toList())
-        assertEquals(listOf(7, 7), lines(a).map { it.childCount })
+        assertEquals(listOf("Film 11"), went.toList())
+        assertEquals(listOf(6, 6), lines(a).map { it.childCount })
     }
 }

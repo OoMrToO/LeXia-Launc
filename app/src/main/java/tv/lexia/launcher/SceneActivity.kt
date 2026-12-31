@@ -129,14 +129,19 @@ class SceneActivity : Activity() {
         show(at, first = true)
     }
 
+    /** In front: the scenes change and move only then. */
+    private var here = true
+
     override fun onPause() {
         super.onPause()
+        here = false
         pics.forEach { it?.removeCallbacks(next) }
         pics.forEach { it?.animate()?.cancel() }
     }
 
     override fun onResume() {
         super.onResume()
+        here = true
         if (!::scenes.isInitialized || scenes.isEmpty()) return
         pics.forEach { it?.removeCallbacks(next) }
         pics[front]?.postDelayed(next, SCENE_MS)
@@ -186,7 +191,7 @@ class SceneActivity : Activity() {
             if (isFinishing || at != i) return@load
             if (!ok) {
                 // A picture that would not come: on to the next, not a black screen.
-                v.postDelayed(next, 1_200)
+                if (here) v.postDelayed(next, 1_200)
                 return@load
             }
             front = back
@@ -205,13 +210,13 @@ class SceneActivity : Activity() {
             })
             fade.start()
             // A camera's slow move closer, the direction changing from scene to scene.
-            if (!lite) {
+            if (!lite && here) {
                 v.pivotX = if (i % 2 == 0) v.width * 0.35f else v.width * 0.65f
                 v.pivotY = v.height / 2f
                 v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(SCENE_MS + 1_500)
                     .setInterpolator(android.view.animation.LinearInterpolator()).start()
             }
-            v.postDelayed(next, SCENE_MS)
+            if (here) v.postDelayed(next, SCENE_MS)
         }
         if (f != shownFilm) credits(f)
     }

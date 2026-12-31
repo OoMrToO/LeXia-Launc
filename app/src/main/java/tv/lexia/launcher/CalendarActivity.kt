@@ -90,13 +90,15 @@ class CalendarActivity : Activity() {
             fun where(p: Pick) = PlatformCatalog.validNames(listOfNotNull(p.provider.takeIf { it.isNotEmpty() }) + p.where)
             val episodes = ComingEpisodes(o, prefs, WatchHistory(ctx).entries().map { it.pick }, store)
             for (e in episodes.coming(14, 60)) {
+                // Whose it is stands beside the episode; the card's one line has room for the short of it only.
+                val whose = if (e.listed) "Listem'de" else if (e.mine) "İzliyorsun" else ""
                 val which = when {
                     e.next.kind == "finale" -> "Sezon finali" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon" else ""
                     e.next.kind == "premiere" -> "Yeni sezon" + if (e.next.season > 0) "  ·  ${e.next.season}. sezon başlıyor" else ""
-                    e.next.season > 0 && e.next.episode > 0 -> "${e.next.season}. sezon ${e.next.episode}. bölüm"
-                    else -> "Yeni bölüm"
+                    e.next.season > 0 && e.next.episode > 0 -> if (whose.isNotEmpty()) "S${e.next.season} · B${e.next.episode}  ·  $whose" else "${e.next.season}. sezon ${e.next.episode}. bölüm"
+                    else -> if (whose.isNotEmpty()) "Yeni bölüm  ·  $whose" else "Yeni bölüm"
                 }
-                out.add(Item(e.pick, e.next.date, which + if (e.listed) "  ·  Listem'de" else if (e.mine) "  ·  İzliyorsun" else "", e.mine, "episode", where(e.pick)))
+                out.add(Item(e.pick, e.next.date, which, e.mine, "episode", where(e.pick)))
             }
             // Out and not watched: "Kaçırdıkların" (only films were there, 23 Aralık).
             for (e in episodes.missed()) {

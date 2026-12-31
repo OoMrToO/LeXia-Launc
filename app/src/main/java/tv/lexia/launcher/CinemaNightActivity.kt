@@ -183,15 +183,22 @@ class CinemaNightActivity : Activity() {
         showNext(first = true)
     }
 
+    /** In front: nothing moves behind another page. */
+    private var here = true
+
     override fun onResume() {
         super.onResume()
+        here = true
         if (::trailer.isInitialized && !trailer.active) queueTrailer()
+        if (::statusDot.isInitialized && !Fx.lite) pulseDot()
         // Back from the film's page: when it would end is counted from now.
         film?.let { meta.text = facts(it) }
     }
 
     override fun onPause() {
         super.onPause()
+        here = false
+        if (::statusDot.isInitialized) statusDot.animate().cancel()
         stopTrailer()
     }
 
@@ -646,10 +653,9 @@ class CinemaNightActivity : Activity() {
     }
 
     private fun pulseDot() {
+        if (!here || !statusText.text.endsWith("…")) return
         statusDot.animate().alpha(0.25f).setDuration(700).withEndAction {
-            statusDot.animate().alpha(1f).setDuration(700).withEndAction {
-                if (statusText.text.endsWith("…")) pulseDot()
-            }.start()
+            statusDot.animate().alpha(1f).setDuration(700).withEndAction { pulseDot() }.start()
         }.start()
     }
 

@@ -305,7 +305,8 @@ class WeekendActivity : Activity() {
         buttons.addView(playBtn, ui.ll(w, ui.u(HomeLook.CAPSULE), right = 14))
         for (b in listOf(trailerBtn, listBtn, planBtn, infoBtn)) buttons.addView(b, ui.ll(w, w, right = 14))
         text.addView(buttons, ui.ll(w, w, top = 34))
-        val tlp = ui.ll(ui.u(900), 0, weight = 1f, top = 20)
+        // As wide as the five buttons: in the words' own 900 the last one was squeezed to a letter a line.
+        val tlp = ui.ll(ui.u(1300), 0, weight = 1f, top = 20)
         tlp.gravity = Gravity.START
         page.addView(text, tlp)
         text.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) text.post { fitText() } }
