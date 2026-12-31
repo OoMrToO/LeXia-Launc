@@ -1,0 +1,242 @@
+ c2 equivalents for durationUs
+12-31 05:41:21.325 D/CCodecConfig( 4659): no c2 equivalents for track-id
+12-31 05:41:21.325 D/CCodecConfig( 4659): no c2 equivalents for bits-per-sample
+12-31 05:41:21.325 D/CCodecConfig( 4659): no c2 equivalents for flags
+12-31 05:41:21.326 D/CCodecConfig( 4659): c2 config diff is   c2::u32 raw.channel-count.value = 1
+12-31 05:41:21.326 W/Codec2Client( 4659): query -- param skipped: index = 1107298332.
+12-31 05:41:21.326 D/CCodec  ( 4659): encoding statistics level = 0
+12-31 05:41:21.326 D/CCodec  ( 4659): setup formats input: AMessage(what = 0x00000000) = {
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t bitrate = 64000
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t max-input-size = 65536
+12-31 05:41:21.326 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.326 D/CCodec  ( 4659): }
+12-31 05:41:21.326 D/CCodec  ( 4659): setup formats output: AMessage(what = 0x00000000) = {
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.326 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t channel-mask = 0
+12-31 05:41:21.326 D/CCodec  ( 4659):   int32_t android._config-pcm-encoding = 2
+12-31 05:41:21.326 D/CCodec  ( 4659): }
+12-31 05:41:21.327 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.328 W/Codec2Client( 4659): query -- param skipped: index = 1342179345.
+12-31 05:41:21.328 W/Codec2Client( 4659): query -- param skipped: index = 2415921170.
+12-31 05:41:21.405 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#883] Created input block pool with allocatorID 16 => poolID 18 - OK (0)
+12-31 05:41:21.407 I/CCodecBufferChannel( 4659): [c2.android.raw.decoder#883] Created output block pool with allocatorID 16 => poolID 27 - OK
+12-31 05:41:21.407 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#883] Configured output block pool ids 27 => OK
+12-31 05:41:21.417 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#883] MediaCodec discarded an unknown buffer
+12-31 05:41:21.417 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#883] MediaCodec discarded an unknown buffer
+12-31 05:41:21.420 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#179] MediaCodec discarded an unknown buffer
+12-31 05:41:21.420 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#179] MediaCodec discarded an unknown buffer
+12-31 05:41:21.420 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#179] MediaCodec discarded an unknown buffer
+12-31 05:41:21.422 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.428 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.460 D/MediaCodecList( 4659): codecHandlesFormat: no format, so no extra checks
+12-31 05:41:21.461 D/MediaCodecList( 4659): codecHandlesFormat: no format, so no extra checks
+12-31 05:41:21.539 D/CCodec  ( 4659): allocate(c2.android.raw.decoder)
+12-31 05:41:21.541 I/CCodec  ( 4659): setting up 'default' as default (vendor) store
+12-31 05:41:21.543 D/CCodec  ( 4659): allocate(c2.android.raw.decoder)
+12-31 05:41:21.544 I/CCodec  ( 4659): setting up 'default' as default (vendor) store
+12-31 05:41:21.548 I/CCodec  ( 4659): Created component [c2.android.raw.decoder]
+12-31 05:41:21.548 D/CCodecConfig( 4659): read media type: audio/raw
+12-31 05:41:21.550 I/CCodec  ( 4659): Created component [c2.android.raw.decoder]
+12-31 05:41:21.551 D/CCodecConfig( 4659): read media type: audio/raw
+12-31 05:41:21.554 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.554 D/CCodecConfig( 4659): c2 config diff is Dict {
+12-31 05:41:21.554 D/CCodecConfig( 4659):   c2::u32 coded.bitrate.value = 64000
+12-31 05:41:21.554 D/CCodecConfig( 4659):   c2::u32 input.buffers.max-size.value = 65536
+12-31 05:41:21.554 D/CCodecConfig( 4659):   c2::u32 input.delay.value = 0
+12-31 05:41:21.554 D/CCodecConfig( 4659):   string input.media-type.value = "audio/raw"
+12-31 05:41:21.554 D/CCodecConfig( 4659):   string output.media-type.value = "audio/raw"
+12-31 05:41:21.554 D/CCodecConfig( 4659):   c2::u32 raw.channel-count.value = 2
+12-31 05:41:21.554 D/CCodecConfig( 4659):   c2::u32 raw.pcm-encoding.value = 0
+12-31 05:41:21.554 D/CCodecConfig( 4659):   c2::u32 raw.sample-rate.value = 44100
+12-31 05:41:21.554 D/CCodecConfig( 4659): }
+12-31 05:41:21.594 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.594 D/CCodec  ( 4659): [c2.android.raw.decoder] buffers are bound to CCodec for this session
+12-31 05:41:21.594 D/CCodecConfig( 4659): no c2 equivalents for durationUs
+12-31 05:41:21.594 D/CCodecConfig( 4659): no c2 equivalents for track-id
+12-31 05:41:21.594 D/CCodecConfig( 4659): no c2 equivalents for bits-per-sample
+12-31 05:41:21.594 D/CCodecConfig( 4659): no c2 equivalents for flags
+12-31 05:41:21.597 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.597 D/CCodecConfig( 4659): c2 config diff is Dict {
+12-31 05:41:21.597 D/CCodecConfig( 4659):   c2::u32 coded.bitrate.value = 64000
+12-31 05:41:21.597 D/CCodecConfig( 4659):   c2::u32 input.buffers.max-size.value = 65536
+12-31 05:41:21.597 D/CCodecConfig( 4659):   c2::u32 input.delay.value = 0
+12-31 05:41:21.597 D/CCodecConfig( 4659):   string input.media-type.value = "audio/raw"
+12-31 05:41:21.597 D/CCodecConfig( 4659):   string output.media-type.value = "audio/raw"
+12-31 05:41:21.597 D/CCodecConfig( 4659):   c2::u32 raw.channel-count.value = 2
+12-31 05:41:21.597 D/CCodecConfig( 4659):   c2::u32 raw.pcm-encoding.value = 0
+12-31 05:41:21.597 D/CCodecConfig( 4659):   c2::u32 raw.sample-rate.value = 44100
+12-31 05:41:21.597 D/CCodecConfig( 4659): }
+12-31 05:41:21.609 D/CCodecConfig( 4659): c2 config diff is   c2::u32 raw.channel-count.value = 1
+12-31 05:41:21.610 W/Codec2Client( 4659): query -- param skipped: index = 1107298332.
+12-31 05:41:21.610 D/CCodec  ( 4659): encoding statistics level = 0
+12-31 05:41:21.610 D/CCodec  ( 4659): setup formats input: AMessage(what = 0x00000000) = {
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t bitrate = 64000
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t max-input-size = 65536
+12-31 05:41:21.610 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.610 D/CCodec  ( 4659): }
+12-31 05:41:21.610 D/CCodec  ( 4659): setup formats output: AMessage(what = 0x00000000) = {
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.610 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t channel-mask = 0
+12-31 05:41:21.610 D/CCodec  ( 4659):   int32_t android._config-pcm-encoding = 2
+12-31 05:41:21.610 D/CCodec  ( 4659): }
+12-31 05:41:21.610 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.610 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.610 D/CCodec  ( 4659): [c2.android.raw.decoder] buffers are bound to CCodec for this session
+12-31 05:41:21.610 D/CCodecConfig( 4659): no c2 equivalents for durationUs
+12-31 05:41:21.610 D/CCodecConfig( 4659): no c2 equivalents for track-id
+12-31 05:41:21.610 D/CCodecConfig( 4659): no c2 equivalents for bits-per-sample
+12-31 05:41:21.610 D/CCodecConfig( 4659): no c2 equivalents for flags
+12-31 05:41:21.611 D/CCodecConfig( 4659): c2 config diff is   c2::u32 raw.channel-count.value = 1
+12-31 05:41:21.611 W/Codec2Client( 4659): query -- param skipped: index = 1107298332.
+12-31 05:41:21.611 D/CCodec  ( 4659): encoding statistics level = 0
+12-31 05:41:21.611 D/CCodec  ( 4659): setup formats input: AMessage(what = 0x00000000) = {
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t bitrate = 64000
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t max-input-size = 65536
+12-31 05:41:21.611 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.611 D/CCodec  ( 4659): }
+12-31 05:41:21.611 D/CCodec  ( 4659): setup formats output: AMessage(what = 0x00000000) = {
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.611 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t channel-mask = 0
+12-31 05:41:21.611 D/CCodec  ( 4659):   int32_t android._config-pcm-encoding = 2
+12-31 05:41:21.611 D/CCodec  ( 4659): }
+12-31 05:41:21.611 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.657 W/Codec2Client( 4659): query -- param skipped: index = 1342179345.
+12-31 05:41:21.657 W/Codec2Client( 4659): query -- param skipped: index = 2415921170.
+12-31 05:41:21.662 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#7] Created input block pool with allocatorID 16 => poolID 19 - OK (0)
+12-31 05:41:21.663 I/CCodecBufferChannel( 4659): [c2.android.raw.decoder#7] Created output block pool with allocatorID 16 => poolID 28 - OK
+12-31 05:41:21.663 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#7] Configured output block pool ids 28 => OK
+12-31 05:41:21.665 W/Codec2Client( 4659): query -- param skipped: index = 1342179345.
+12-31 05:41:21.665 W/Codec2Client( 4659): query -- param skipped: index = 2415921170.
+12-31 05:41:21.666 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#715] Created input block pool with allocatorID 16 => poolID 20 - OK (0)
+12-31 05:41:21.667 I/CCodecBufferChannel( 4659): [c2.android.raw.decoder#715] Created output block pool with allocatorID 16 => poolID 29 - OK
+12-31 05:41:21.667 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#715] Configured output block pool ids 29 => OK
+12-31 05:41:21.683 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#7] MediaCodec discarded an unknown buffer
+12-31 05:41:21.683 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#7] MediaCodec discarded an unknown buffer
+12-31 05:41:21.711 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#715] MediaCodec discarded an unknown buffer
+12-31 05:41:21.711 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#715] MediaCodec discarded an unknown buffer
+12-31 05:41:21.711 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#715] MediaCodec discarded an unknown buffer
+12-31 05:41:21.717 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.743 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.833 W/OpenGLRenderer( 4659): Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-31 05:41:21.857 D/MediaCodecList( 4659): codecHandlesFormat: no format, so no extra checks
+12-31 05:41:21.862 D/CCodec  ( 4659): allocate(c2.android.raw.decoder)
+12-31 05:41:21.863 I/CCodec  ( 4659): setting up 'default' as default (vendor) store
+12-31 05:41:21.864 I/CCodec  ( 4659): Created component [c2.android.raw.decoder]
+12-31 05:41:21.865 D/CCodecConfig( 4659): read media type: audio/raw
+12-31 05:41:21.867 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.867 D/CCodecConfig( 4659): c2 config diff is Dict {
+12-31 05:41:21.867 D/CCodecConfig( 4659):   c2::u32 coded.bitrate.value = 64000
+12-31 05:41:21.867 D/CCodecConfig( 4659):   c2::u32 input.buffers.max-size.value = 65536
+12-31 05:41:21.867 D/CCodecConfig( 4659):   c2::u32 input.delay.value = 0
+12-31 05:41:21.867 D/CCodecConfig( 4659):   string input.media-type.value = "audio/raw"
+12-31 05:41:21.867 D/CCodecConfig( 4659):   string output.media-type.value = "audio/raw"
+12-31 05:41:21.867 D/CCodecConfig( 4659):   c2::u32 raw.channel-count.value = 2
+12-31 05:41:21.867 D/CCodecConfig( 4659):   c2::u32 raw.pcm-encoding.value = 0
+12-31 05:41:21.867 D/CCodecConfig( 4659):   c2::u32 raw.sample-rate.value = 44100
+12-31 05:41:21.867 D/CCodecConfig( 4659): }
+12-31 05:41:21.872 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:21.872 D/CCodec  ( 4659): [c2.android.raw.decoder] buffers are bound to CCodec for this session
+12-31 05:41:21.872 D/CCodecConfig( 4659): no c2 equivalents for durationUs
+12-31 05:41:21.872 D/CCodecConfig( 4659): no c2 equivalents for track-id
+12-31 05:41:21.872 D/CCodecConfig( 4659): no c2 equivalents for bits-per-sample
+12-31 05:41:21.872 D/CCodecConfig( 4659): no c2 equivalents for flags
+12-31 05:41:21.873 D/CCodecConfig( 4659): c2 config diff is   c2::u32 raw.channel-count.value = 1
+12-31 05:41:21.873 W/Codec2Client( 4659): query -- param skipped: index = 1107298332.
+12-31 05:41:21.873 D/CCodec  ( 4659): encoding statistics level = 0
+12-31 05:41:21.873 D/CCodec  ( 4659): setup formats input: AMessage(what = 0x00000000) = {
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t bitrate = 64000
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t max-input-size = 65536
+12-31 05:41:21.873 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.873 D/CCodec  ( 4659): }
+12-31 05:41:21.873 D/CCodec  ( 4659): setup formats output: AMessage(what = 0x00000000) = {
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t android._codec-pcm-encoding = 2
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t channel-count = 1
+12-31 05:41:21.873 D/CCodec  ( 4659):   string mime = "audio/raw"
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t pcm-encoding = 2
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t sample-rate = 44100
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t channel-mask = 0
+12-31 05:41:21.873 D/CCodec  ( 4659):   int32_t android._config-pcm-encoding = 2
+12-31 05:41:21.873 D/CCodec  ( 4659): }
+12-31 05:41:21.873 I/CCodecConfig( 4659): query failed after returning 8 values (BAD_INDEX)
+12-31 05:41:21.875 W/Codec2Client( 4659): query -- param skipped: index = 1342179345.
+12-31 05:41:21.876 W/Codec2Client( 4659): query -- param skipped: index = 2415921170.
+12-31 05:41:21.876 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#827] Created input block pool with allocatorID 16 => poolID 21 - OK (0)
+12-31 05:41:21.877 I/CCodecBufferChannel( 4659): [c2.android.raw.decoder#827] Created output block pool with allocatorID 16 => poolID 30 - OK
+12-31 05:41:21.877 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#827] Configured output block pool ids 30 => OK
+12-31 05:41:21.932 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#827] MediaCodec discarded an unknown buffer
+12-31 05:41:21.933 D/CCodecBufferChannel( 4659): [c2.android.raw.decoder#827] MediaCodec discarded an unknown buffer
+12-31 05:41:21.962 D/MediaCodec( 4659): flushMediametrics
+12-31 05:41:22.339 I/OpenGLRenderer( 4659): Davey! duration=1136ms; Flags=1, FrameTimelineVsyncId=7790, IntendedVsync=72479160210, Vsync=72945826858, InputEventId=0, HandleInputStart=72962641619, AnimationStart=72962650140, PerformTraversal
+12-31 05:41:24.447 I/OpenGLRenderer( 4659): Davey! duration=2735ms; Flags=0, FrameTimelineVsyncId=7877, IntendedVsync=72979160190, Vsync=73612493498, InputEventId=0, HandleInputStart=73629422878, AnimationStart=73629427078, PerformTraversal
+12-31 05:41:26.275 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b10a18 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 1/2 (fetch/transfer)
+12-31 05:41:26.275 D/BufferPoolAccessor2.0( 4659): evictor expired: 1, evicted: 1
+12-31 05:41:27.276 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b27c18 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 1/2 (fetch/transfer)
+12-31 05:41:27.276 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b531d8 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 2/4 (fetch/transfer)
+12-31 05:41:27.276 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b58078 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 2/4 (fetch/transfer)
+12-31 05:41:27.276 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b55b78 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 1/2 (fetch/transfer)
+12-31 05:41:27.276 D/BufferPoolAccessor2.0( 4659): evictor expired: 4, evicted: 4
+12-31 05:41:35.230 I/OpenGLRenderer( 4659): Davey! duration=2810ms; Flags=0, FrameTimelineVsyncId=11542, IntendedVsync=83045826454, Vsync=85195826368, InputEventId=0, HandleInputStart=85210654679, AnimationStart=85210659132, PerformTraversa
+12-31 05:41:35.386 I/OpenGLRenderer( 4659): Davey! duration=934ms; Flags=0, FrameTimelineVsyncId=11556, IntendedVsync=85212493034, Vsync=85345826362, InputEventId=0, HandleInputStart=85349657910, AnimationStart=85349661688, PerformTraversal
+12-31 05:41:36.354 I/OpenGLRenderer( 4659): Davey! duration=1480ms; Flags=0, FrameTimelineVsyncId=11570, IntendedVsync=85362493028, Vsync=85879159674, InputEventId=0, HandleInputStart=85887550381, AnimationStart=85887554045, PerformTraversa
+12-31 05:41:36.596 I/OpenGLRenderer( 4659): Davey! duration=1105ms; Flags=0, FrameTimelineVsyncId=11585, IntendedVsync=85895826340, Vsync=86712492974, InputEventId=0, HandleInputStart=86727339538, AnimationStart=86727342830, PerformTraversa
+12-31 05:41:39.371 I/OpenGLRenderer( 4659): Davey! duration=3916ms; Flags=0, FrameTimelineVsyncId=11600, IntendedVsync=86729159640, Vsync=90495826156, InputEventId=0, HandleInputStart=90516351499, AnimationStart=90516355898, PerformTraversa
+12-31 05:41:40.108 I/OpenGLRenderer( 4659): Davey! duration=850ms; Flags=0, FrameTimelineVsyncId=11666, IntendedVsync=90529159488, Vsync=91229159460, InputEventId=0, HandleInputStart=91230374875, AnimationStart=91230379061, PerformTraversal
+12-31 05:41:44.629 I/cr_WVCFactoryProvider( 4659): Loaded version=113.0.5672.136 minSdkVersion=29 isBundle=false multiprocess=true packageId=2
+12-31 05:41:44.641 I/cr_VariationsUtils( 4659): Failed reading seed file "/data/user/0/tv.lexia.launcher/app_webview/variations_seed_new"
+12-31 05:41:44.642 I/cr_VariationsUtils( 4659): Failed reading seed file "/data/user/0/tv.lexia.launcher/app_webview/variations_seed"
+12-31 05:41:44.642 I/cr_VariationsUtils( 4659): Requesting new seed from IVariationsSeedServer
+12-31 05:41:44.664 I/cr_LibraryLoader( 4659): Successfully loaded native library
+12-31 05:41:44.664 I/cr_CachingUmaRecorder( 4659): Flushed 8 samples from 8 histograms.
+12-31 05:41:44.939 W/cr_media( 4659): BLUETOOTH_CONNECT permission is missing.
+12-31 05:41:44.942 W/cr_media( 4659): registerBluetoothIntentsIfNeeded: Requires BLUETOOTH permission
+12-31 05:41:45.195 I/OpenGLRenderer( 4659): Davey! duration=821ms; Flags=0, FrameTimelineVsyncId=12115, IntendedVsync=95579159286, Vsync=96279159258, InputEventId=0, HandleInputStart=96288221428, AnimationStart=96288225718, PerformTraversal
+12-31 05:41:47.303 I/chromium( 4659): [INFO:CONSOLE(148)] "Unrecognized feature: 'web-share'.", source: https://www.youtube.com/s/player/e03ac44d/www-widgetapi.vflset/www-widgetapi.js (148)
+12-31 05:41:47.665 I/chromium( 4659): [INFO:CONSOLE(164)] "Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('https://www.youtube.com') does not match the recipient window's origin ('https://lexialauncher.pages.dev
+12-31 05:41:47.875 I/chromium( 4659): [INFO:CONSOLE(164)] "Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('https://www.youtube.com') does not match the recipient window's origin ('https://lexialauncher.pages.dev
+12-31 05:41:47.977 I/chromium( 4659): [INFO:CONSOLE(0)] "Error with Permissions-Policy header: Unrecognized feature: 'ch-ua-form-factors'.", source:  (0)
+12-31 05:41:53.489 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b10a18 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 1/2 (fetch/transfer)
+12-31 05:41:53.489 D/BufferPoolAccessor2.0( 4659): Destruction - bufferpool2 0x7bfae9b10a18 cached: 0/0M, 0/0% in use; allocs: 5, 0% recycled; transfers: 2, 50% unfetched
+12-31 05:41:53.490 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b27c18 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 1/2 (fetch/transfer)
+12-31 05:41:53.490 D/BufferPoolAccessor2.0( 4659): Destruction - bufferpool2 0x7bfae9b27c18 cached: 0/0M, 0/0% in use; allocs: 5, 0% recycled; transfers: 2, 50% unfetched
+12-31 05:41:53.490 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b55b78 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 1/2 (fetch/transfer)
+12-31 05:41:53.491 D/BufferPoolAccessor2.0( 4659): Destruction - bufferpool2 0x7bfae9b55b78 cached: 0/0M, 0/0% in use; allocs: 5, 0% recycled; transfers: 2, 50% unfetched
+12-31 05:41:53.491 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b58078 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 2/4 (fetch/transfer)
+12-31 05:41:53.491 D/BufferPoolAccessor2.0( 4659): Destruction - bufferpool2 0x7bfae9b58078 cached: 0/0M, 0/0% in use; allocs: 5, 0% recycled; transfers: 4, 50% unfetched
+12-31 05:41:53.491 D/BufferPoolAccessor2.0( 4659): bufferpool2 0x7bfae9b531d8 : 0(0 size) total buffers - 0(0 size) used buffers - 0/5 (recycle/alloc) - 2/4 (fetch/transfer)
+12-31 05:41:53.492 D/BufferPoolAccessor2.0( 4659): Destruction - bufferpool2 0x7bfae9b531d8 cached: 0/0M, 0/0% in use; allocs: 5, 0% recycled; transfers: 4, 50% unfetched
+12-31 05:41:56.181 W/cr_media( 4659): Requires MODIFY_AUDIO_SETTINGS and RECORD_AUDIO. No audio device will be available for recording
+12-31 05:41:58.505 D/BufferPoolAccessor2.0( 4659): evictor expired: 5, evicted: 0
+12-31 05:41:59.860 I/chromium( 4659): [INFO:CONSOLE(1)] "Failed to create WebGPU Context Provider", source:  (1)
+12-31 05:42:15.870 I/OpenGLRenderer( 4659): Davey! duration=2384ms; Flags=0, FrameTimelineVsyncId=15074, IntendedVsync=124562491460, Vsync=124862491448, InputEventId=-434295828, HandleInputStart=124873508620, AnimationStart=124873513902, Pe
+12-31 05:42:16.908 I/OpenGLRenderer( 4659): Davey! duration=2866ms; Flags=0, FrameTimelineVsyncId=15097, IntendedVsync=124962491444, Vsync=126929158032, InputEventId=0, HandleInputStart=126950208496, AnimationStart=126950212683, PerformTrav
+12-31 05:42:17.179 I/OpenGLRenderer( 4659): Davey! duration=848ms; Flags=0, FrameTimelineVsyncId=15141, IntendedVsync=127462491344, Vsync=128145824650, InputEventId=0, HandleInputStart=128167971766, AnimationStart=128167975330, PerformTrave
+12-31 05:42:18.308 I/OpenGLRenderer( 4659): Davey! duration=934ms; Flags=0, FrameTimelineVsyncId=15187, IntendedVsync=128595824632, Vsync=129262491272, InputEventId=0, HandleInputStart=129283326461, AnimationStart=129283331257, PerformTrave
+12-31 05:42:19.016 I/OpenGLRenderer( 4659): Davey! duration=800ms; Flags=0, FrameTimelineVsyncId=15217, IntendedVsync=129412491266, Vsync=129779157918, InputEventId=0, HandleInputStart=129802258040, AnimationStart=129802262697, PerformTrave
