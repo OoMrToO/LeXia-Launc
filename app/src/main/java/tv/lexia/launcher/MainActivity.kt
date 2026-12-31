@@ -490,8 +490,8 @@ class MainActivity : Activity(), Leave.Page {
         val w = ui.wrap
         screenH = resources.displayMetrics.heightPixels
 
-        frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        // Of what stands behind the page only what can be seen is painted (Layers).
+        frame = Layers(this, Color.BLACK)
 
         val base = View(this)
         base.background = ui.gradient(
@@ -500,7 +500,7 @@ class MainActivity : Activity(), Leave.Page {
         )
         frame.addView(base, ui.fl(m, m))
 
-        stage = FrameLayout(this)
+        stage = Layers(this)
         backA = ImageView(this)
         backB = ImageView(this)
         for (b in listOf(backA, backB)) {
@@ -3137,7 +3137,7 @@ class MainActivity : Activity(), Leave.Page {
         // Icon shapes: a square as tall as the banner would be, with the app's own icon.
         val cardW = if (icons) cw * 9 / 16 else cw
         val radius = Apps.radius(shape, cardW)
-        val banner = if (icons) null else try { app.info.loadBanner(pm) } catch (e: Exception) { null }
+        val banner = if (icons) null else Apps.banner(this, app)
         val art: Drawable
         if (banner != null) {
             card.background = ui.round(Color.BLACK, radius)
@@ -3145,7 +3145,7 @@ class MainActivity : Activity(), Leave.Page {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             art = banner
         } else {
-            art = app.info.loadIcon(pm)
+            art = Apps.icon(this, app) ?: pm.defaultActivityIcon
             Apps.iconCard(ui, card, app.key, art, if (icons) null else app.label, radius, cw * 9 / 16)
         }
         card.clipToOutline = true
@@ -3435,7 +3435,7 @@ class MainActivity : Activity(), Leave.Page {
         col.gravity = Gravity.CENTER_HORIZONTAL
         val tile = FrameLayout(this)
         tile.clipToOutline = true
-        val banner = try { app.info.loadBanner(pm) } catch (e: Exception) { null }
+        val banner = Apps.banner(this, app)
         if (banner != null) {
             tile.background = ui.round(Color.parseColor("#1C1C22"), 16)
             val img = ImageView(this)
@@ -3443,7 +3443,7 @@ class MainActivity : Activity(), Leave.Page {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             tile.addView(img, ui.fl(ui.match, ui.match))
         } else {
-            val icon = try { app.info.loadIcon(pm) } catch (e: Exception) { null }
+            val icon = Apps.icon(this, app)
             Apps.iconCard(ui, tile, app.key, icon, null, 16, h)
         }
         // The light that crosses the glass when it is selected.

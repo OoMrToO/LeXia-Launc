@@ -27,7 +27,7 @@ internal class ExploreStage(private val activity: Activity, private val ui: Ui, 
 
     // ---------- The picture behind ----------
 
-    private val back = FrameLayout(activity)
+    private val back = Layers(activity)
     private val pictures = arrayOf(ImageView(activity), ImageView(activity))
     private val behind = Behind(activity, pictures[0], pictures[1])
     private val trailerStage = FrameLayout(activity)

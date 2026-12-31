@@ -14,8 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.lang.reflect.Proxy
 
 /** 31 Aralık ("Çok kasıyor"): a page that closes waits for no writing to the disk. */
 @RunWith(RobolectricTestRunner::class)
@@ -25,32 +24,38 @@ class KeptTest {
     private val kept = Kept { app.getSharedPreferences(it, Context.MODE_PRIVATE) }
     private fun file(name: String) = File(app.dataDir, "shared_prefs/$name.xml")
 
-    /** What Android makes the main thread write out, or wait for, as a page stops. */
-    private fun waiting() = Class.forName("android.app.QueuedWork").getMethod("hasPendingWork").invoke(null) as Boolean
+    /** What is asked of Android's own file, and on which thread. */
+    private val asked = java.util.Collections.synchronizedList(ArrayList<Pair<String, Thread>>())
 
-    /** The disk is busy with something else for as long as [then] runs, as it is on the TV. */
-    private fun whileBusy(then: () -> Unit) {
-        val begun = CountDownLatch(1)
-        val end = CountDownLatch(1)
-        Class.forName("android.app.QueuedWork").getMethod("queue", Runnable::class.java, Boolean::class.javaPrimitiveType)
-            .invoke(null, Runnable { begun.countDown(); end.await(20, TimeUnit.SECONDS) }, false)
-        assertTrue(begun.await(10, TimeUnit.SECONDS))
-        try { then() } finally { end.countDown() }
+    private fun watched(name: String): SharedPreferences {
+        val real = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+        fun call(m: java.lang.reflect.Method, on: Any, args: Array<Any?>?) = if (args == null) m.invoke(on) else m.invoke(on, *args)
+        return Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, m, args ->
+            if (m.name != "edit") return@newProxyInstance call(m, real, args)
+            val e = real.edit()
+            Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { me, n, given ->
+                asked.add(n.name to Thread.currentThread())
+                val r = call(n, e, given)
+                if (n.returnType == SharedPreferences.Editor::class.java) me else r
+            }
+        } as SharedPreferences
     }
 
-    @Test fun androidsOwnWritingIsWaitedForAsAPageStops() = whileBusy {
-        app.getSharedPreferences("plain", Context.MODE_PRIVATE).edit().putString("a", "1").apply()
-        assertTrue(waiting())
-    }
-
-    @Test fun nothingIsWaitedForAsAPageStops() = whileBusy {
-        val p = kept.of("launcher")
+    /**
+     * Whatever went to Android's apply() is written out by the main thread as a page stops, and waited for: none of
+     * LeXia's does any more. (Robolectric's own apply() writes at once, so the wait itself shows only on a real Android.)
+     */
+    @Test fun nothingIsWaitedForAsAPageStops() {
+        val p = Kept(::watched).of("launcher")
         repeat(5) { p.edit().putString("watch", "list $it").apply() }
-        assertFalse(waiting())
         assertEquals("list 4", p.getString("watch", ""))
-        kept.flush()
-        assertFalse(waiting())
-        assertTrue("list 4" in file("launcher").readText())
+        val end = System.nanoTime() + 5_000_000_000
+        while (System.nanoTime() < end && asked.none { it.first == "commit" }) Thread.sleep(20)
+        assertTrue(asked.any { it.first == "commit" })
+        assertTrue(asked.none { it.first == "apply" })
+        assertTrue(asked.none { it.second === Thread.currentThread() })
+        // Five changes at once are one writing.
+        assertEquals(1, asked.count { it.first == "commit" })
     }
 
     @Test fun writtenByItselfAMomentLater() {

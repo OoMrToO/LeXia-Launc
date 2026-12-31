@@ -252,8 +252,7 @@ class ExploreActivity : Activity() {
         val m = ui.match
         val w = ui.wrap
 
-        val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        val frame = Layers(this, Color.BLACK)
         frame.clipChildren = false
         // Behind everything, the film's own picture; on top of the page, the showcase.
         stage = ExploreStage(this, ui, frame)
@@ -1560,8 +1559,8 @@ class ExploreActivity : Activity() {
                     box.addView(light, ui.fl(ui.match, ui.match))
                     val art = ImageView(this)
                     art.scaleType = ImageView.ScaleType.FIT_CENTER
-                    val banner = try { entry.info.loadBanner(packageManager) ?: entry.info.applicationInfo.loadBanner(packageManager) } catch (_: Exception) { null }
-                    art.setImageDrawable(banner ?: try { entry.info.loadIcon(packageManager) } catch (_: Exception) { null })
+                    val banner = Apps.banner(this, entry)
+                    art.setImageDrawable(banner ?: Apps.icon(this, entry))
                     val artLp = if (banner != null) ui.fl(ui.u(220), ui.u(110), Gravity.CENTER) else ui.fl(ui.u(84), ui.u(84), Gravity.CENTER)
                     box.addView(art, artLp)
                     val ring = View(this)

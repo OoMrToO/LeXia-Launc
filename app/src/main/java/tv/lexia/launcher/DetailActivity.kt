@@ -226,9 +226,9 @@ class DetailActivity : Activity(), Leave.Page {
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
 
-        frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
-        behind = FrameLayout(this)
+        // Of what stands behind the page only what can be seen is painted (Layers).
+        frame = Layers(this, Color.BLACK)
+        behind = Layers(this)
         frame.addView(behind, ui.fl(m, m))
         back = ImageView(this)
         back.scaleType = ImageView.ScaleType.CENTER_CROP

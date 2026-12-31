@@ -193,8 +193,7 @@ class WeekendActivity : Activity() {
         }
         val m = ui.match
         val w = ui.wrap
-        val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.BLACK)
+        val frame = Layers(this, Color.BLACK)
         backA = ImageView(this)
         backB = ImageView(this)
         for (b in listOf(backA, backB)) {

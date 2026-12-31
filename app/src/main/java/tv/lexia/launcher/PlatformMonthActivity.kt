@@ -197,8 +197,7 @@ class PlatformMonthActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
-        val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.parseColor("#0A0B10"))
+        val frame = Layers(this, Color.parseColor("#0A0B10"))
         backdrop = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             Fx.grade(this)
