@@ -391,7 +391,7 @@ class DetailActivity : Activity(), Leave.Page {
         original.setShadowLayer(ui.uf(12), 0f, ui.uf(2), Color.argb(140, 0, 0, 0))
         originalName = original
         showOriginalName()
-        top.addView(original, ui.ll(w, w, top = 8))
+        top.addView(original, ui.ll(w, w, top = 12))
         if (film.logo.isNotEmpty()) {
             LogoName.of(this, ui, film, title, logo, LogoName.Place.LIST) {
                 showOriginalName()

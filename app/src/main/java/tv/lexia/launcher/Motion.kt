@@ -580,13 +580,13 @@ internal class RowPage(ctx: Context, private val gap: Int, private val pair: Boo
     private var wanted = 0
     private var tall = 0
 
-    /** Rows that come later make the page long enough: the chosen one goes up to its place. */
+    /** Rows that come later make the page long enough, or one above grows: the chosen one goes back to its place. */
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         val now = getChildAt(0)?.height ?: 0
-        val grown = now > tall
+        val other = now != tall && tall > 0
         tall = now
-        if (grown && wanted > goal) post { if (wanted > goal) settle() }
+        if (other && (goal > 0 || wanted > goal)) post { if (isAttachedToWindow) settle() }
     }
 
     private fun stand(rect: Rect): Int {

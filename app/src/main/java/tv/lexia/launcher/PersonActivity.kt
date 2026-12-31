@@ -136,7 +136,7 @@ class PersonActivity : Activity() {
         facts.setShadowLayer(ui.uf(10), 0f, ui.uf(1), Color.argb(150, 0, 0, 0))
         info.addView(facts, ui.ll(w, w, top = 20))
         val bio = ui.text("Hazırlanıyor…", 22, C.TEXT, 500)
-        bio.maxLines = 4
+        bio.maxLines = 3
         bio.ellipsize = TextUtils.TruncateAt.END
         bio.maxWidth = ui.u(820)
         bio.setLineSpacing(0f, 1.38f)
@@ -158,14 +158,14 @@ class PersonActivity : Activity() {
         }
         bio.setOnClickListener {
             val open = bio.maxLines == Integer.MAX_VALUE
-            bio.maxLines = if (open) 4 else Integer.MAX_VALUE
+            bio.maxLines = if (open) 3 else Integer.MAX_VALUE
             bio.ellipsize = if (open) TextUtils.TruncateAt.END else null
         }
         info.addView(bio, ui.ll(w, w, left = -20, top = 22 - 12))
         // Takip et: their new work comes to the home screen ("Takip ettiklerin"); shown once TMDB knows who it is.
         followBtn = HomeLook.round(ui, this, "Takip et", R.drawable.ic_plus) { 0 }
         followBtn.visibility = View.GONE
-        info.addView(followBtn, ui.ll(w, w, top = 18))
+        info.addView(followBtn, ui.ll(w, w, top = 14))
         head.addView(info, ui.ll(0, w, weight = 1f, right = 60))
         val photo = FrameLayout(this)
         photo.background = ui.round(C.CARD, D.CARD)

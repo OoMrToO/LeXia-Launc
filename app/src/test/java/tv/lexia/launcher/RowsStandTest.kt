@@ -179,5 +179,8 @@ class RowsStandTest {
         assertTrue("the button under them", seen(last))
         cards[1].requestFocus(); idle(600)
         assertEquals(700 + 440 - 50, page.scrollY)
+        // The row above it grows later (its titles came from the internet): it stays where it stood, none cut over it.
+        (cards[0].parent as View).run { minimumHeight = 424; requestLayout() }; idle(600)
+        assertEquals(700 + 464 - 50, page.scrollY)
     }
 }

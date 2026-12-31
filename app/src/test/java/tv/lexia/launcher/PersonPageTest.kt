@@ -71,6 +71,9 @@ class PersonPageTest {
                     val films = Pick.all(org.json.JSONArray((1..9).joinToString(",", "[", "]") { """{"id":$it,"type":"movie","title":"Film $it","poster":"/a$it.jpg"}""" }))
                     PersonActivity::class.java.getDeclaredMethod("show", List::class.java).apply { isAccessible = true }.invoke(a, films)
                     a.window.decorView.findFocus()?.clearFocus()
+                    // As full as it gets: a long life story and "Takip et" (offline there is neither).
+                    PersonActivity::class.java.getDeclaredField("followBtn").apply { isAccessible = true }.get(a).let { (it as View).visibility = View.VISIBLE }
+                    all(a.window.decorView).filterIsInstance<TextView>().first { it.isFocusable && it.maxLines == 3 }.text = "Uzun bir hayat hikâyesi. ".repeat(40)
                     settle()
                     fun box(v: View) = android.graphics.Rect().also { v.getDrawingRect(it); (a.window.decorView as ViewGroup).offsetDescendantRectToMyCoords(v, it) }
                     val posters = all(a.window.decorView).filter { it.getTag(R.id.lexia_pick) != null }.map { box(it) }
