@@ -1,0 +1,73 @@
+## ev_saga.trace: süre 14566 ms, ana iş parçacığı meşgul 192 ms (1%)
+İş parçacıklarının işlemci süresi (ms): main=128, GoogleApiHandler=3, DefaultDispatcher-worker-TERMINATED=0, PlatformServiceBridgeHandlerThread=0, ThreadPoolForeg=0, FinalizerWatchdogDaemon=0, FinalizerDaemon=0, ReferenceQueueDaemon=0, HeapTaskDaemon=0, queued-work-looper=0, ConnectivityThread=0, OkHttp ConnectionPool=0, Okio Watchdog=0, OkHttp image.tmdb.org=0, OkHttp TaskRunner=0, OkHttp TaskRunner=0, OkHttp www.youtube.com=0, OkHttp TaskRunner=0, OkHttp TaskRunner=0, OkHttp TaskRunner=0, OkHttp m.youtube.com=0, OkHttp api.themoviedb.org=0
+En uzun işler:
+Ekran kartını beklemeden: toplam 191 ms; 8 ms üstü 0, 30 ms üstü 0
+- 6 ms (bekleyişle 6) @ 9194
+  6 tv.lexia.launcher.HeroWeb.release
+    4 J.N.M$$25N5$
+- 6 ms (bekleyişle 6) @ 1827
+  6 android.view.DisplayEventReceiver.nativeScheduleVsync
+- 5 ms (bekleyişle 5) @ 1427
+  5 J.N.Mhc_M_H$
+- 4 ms (bekleyişle 4) @ 2377
+  4 J.N.Mhc_M_H$
+- 4 ms (bekleyişle 4) @ 1512
+  4 KR.doFrame
+- 4 ms (bekleyişle 4) @ 2161
+  4 J.N.Mhc_M_H$
+- 4 ms (bekleyişle 4) @ 1361
+  4 J.N.Mhc_M_H$
+- 3 ms (bekleyişle 3) @ 2744
+- 2 ms (bekleyişle 2) @ 1994
+- 2 ms (bekleyişle 2) @ 2411
+- 2 ms (bekleyişle 2) @ 2127
+- 2 ms (bekleyişle 2) @ 344
+- 2 ms (bekleyişle 2) @ 560
+- 2 ms (bekleyişle 2) @ 2262
+- 2 ms (bekleyişle 2) @ 2094
+- 2 ms (bekleyişle 2) @ 1944
+Bakılan işler (toplam ms): ViewRootImpl.performMeasure=1, ViewRootImpl.performDraw=1, HardwareRenderer.nSyncAndDrawFrame=1, Choreographer.doFrame=186, Choreographer.doCallbacks=183, BinderProxy.transact=1
+Uygulamanın kendi yöntemleri (toplam ms):
+        6  tv.lexia.launcher.HeroWeb.release
+Yalnız kendisi (ms):
+     9004  android.os.MessageQueue.nativePollOnce
+      160  J.N.Mhc_M_H$
+       16  android.view.DisplayEventReceiver.nativeScheduleVsync
+        5  J.N.MQGusfGb
+        4  J.N.M$$25N5$
+        1  android.graphics.HardwareRenderer.nSyncAndDrawFrame
+        1  J.N.MqVX7tnS
+        1  android.os.ThreadLocalWorkSource.setUid
+        1  java.lang.ThreadLocal$ThreadLocalMap.getEntryAfterMiss
+        1  android.view.View.getLayoutParams
+        1  android.view.ViewRootImpl$ImeInputStage.onProcess
+        1  android.os.BinderProxy.transactNative
+        1  com.android.internal.policy.PhoneWindow.superDispatchKeyEvent
+        1  android.view.InputEventSender.nativeSendKeyEvent
+        1  android.app.Activity.getSystemService
+        1  android.util.SparseIntArray.indexOfKey
+        1  java.lang.ThreadLocal.get
+        1  android.view.Choreographer.doCallbacks
+        1  android.view.View.invalidateInternal
+        1  android.view.ViewGroup.isViewTransitioning
+        1  android.graphics.FrameInfo.markInputHandlingStart
+        1  android.os.Handler.sendMessageAtTime
+        0  android.os.MessageQueue.next
+        0  KR.doFrame
+        0  android.view.Choreographer$CallbackRecord.run
+        0  android.view.Choreographer.doFrame
+        0  android.view.Choreographer$FrameDisplayEventReceiver.run
+        0  android.os.Handler.handleCallback
+        0  android.os.Handler.dispatchMessage
+        0  android.view.InputEventReceiver.finishInputEvent
+        0  android.view.ViewRootImpl.finishInputEvent
+        0  android.view.ViewRootImpl.access$1800
+        0  android.view.ViewRootImpl$InputStage.onDeliverToNext
+        0  android.view.ViewRootImpl$SyntheticInputStage.onDeliverToNext
+        0  android.view.ViewRootImpl$InputStage.forward
+        0  android.view.ViewRootImpl$InputStage.apply
+        0  android.view.ViewRootImpl$InputStage.deliver
+        0  android.view.ViewRootImpl$ViewPostImeInputStage.onDeliverToNext
+        0  android.view.ViewRootImpl$AsyncInputStage.forward
+        0  android.view.ViewRootImpl$AsyncInputStage.apply
+
