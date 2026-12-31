@@ -108,6 +108,8 @@ class ReadableTest {
             val seen = Rect()
             if (!t.getGlobalVisibleRect(seen) || seen.width() < 12 || seen.height() < 12) continue
             if (fading(t)) continue
+            // A card that still leans as the remote comes to it: this drawing (not the TV's) cuts such ones off.
+            if (generateSequence(t as View) { it.parent as? View }.any { it.rotationX != 0f || it.rotationY != 0f }) continue
             // The poster under the remote opens over its own card ([OpenPoster]).
             if (opening != null && generateSequence(t.parent) { it.parent }.any { it === opening }) continue
             // Only half on the screen: scrolled away.
