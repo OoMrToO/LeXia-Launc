@@ -66,7 +66,7 @@ dependencies {
     api("androidx.datastore:datastore-preferences:1.1.1")
     api("com.squareup.moshi:moshi-kotlin:1.15.1")
     api("javax.inject:javax.inject:1")
-    api("org.jsoup:jsoup:1.17.2")
+    api("org.jsoup:jsoup:1.24.1")
     api("com.google.code.gson:gson:2.10.1")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     api("com.squareup.okhttp3:okhttp:4.12.0")
