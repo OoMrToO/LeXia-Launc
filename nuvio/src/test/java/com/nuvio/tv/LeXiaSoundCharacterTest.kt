@@ -16,6 +16,7 @@ class LeXiaSoundCharacterTest {
     @After fun reset() {
         LeXiaSoundCharacter.mode = ""
         LeXiaSoundCharacter.speaker = false
+        LeXiaSoundCharacter.quiet = 0f
         LeXiaSoundCharacter.voiceDb = 0
         LeXiaSoundCharacter.stereoSource = false
         LeXiaSoundCharacter.asMixed = false
@@ -123,6 +124,25 @@ class LeXiaSoundCharacterTest {
         assertTrue("box ${gainAt(400.0)}", gainAt(400.0) in 0.7..0.8)
         assertTrue("clear ${gainAt(3000.0)}", gainAt(3000.0) in 1.6..1.9)
         assertTrue("air ${gainAt(10_000.0)}", gainAt(10_000.0) in 1.35..1.7)
+    }
+
+    /** Turned down, the ear loses the bass and the finest tones first (ISO 226): they come up as the TV goes down, voices stay. */
+    @Test fun turnedDownTheFilmKeepsItsBalance() {
+        LeXiaSoundCharacter.speaker = true
+        val at = listOf(150.0, 1000.0, 10_000.0)
+        val usual = at.map { gainAt(it) }
+        LeXiaSoundCharacter.quiet = 1f
+        val (bass, voice, air) = at.mapIndexed { i, hz -> 20 * kotlin.math.log10(gainAt(hz) / usual[i]) }
+        assertTrue("bass $bass", bass in 3.0..5.0)
+        assertTrue("voice $voice", voice in -0.3..0.5)
+        assertTrue("air $air", air in 1.0..2.5)
+        LeXiaSoundCharacter.quiet = 0.5f
+        assertTrue("half way ${gainAt(150.0) / usual[0]}", 20 * kotlin.math.log10(gainAt(150.0) / usual[0]) in 1.2..3.0)
+        // Only the TV's own speakers in their mode.
+        LeXiaSoundCharacter.speaker = false
+        LeXiaSoundCharacter.voiceDb = 3
+        LeXiaSoundCharacter.quiet = 1f
+        assertEquals(1.0, gainAt(150.0), 0.05)
     }
 
     /** A note too deep for the TV's speakers comes back an octave above, where they play and the ear still hears it. */

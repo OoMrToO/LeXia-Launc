@@ -179,6 +179,7 @@ class LeXiaSilence(context: Context, private val scope: CoroutineScope) {
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val none = am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
         if (!none) moves = true
+        LeXiaTvVolume.read(app)
         val mute = am.isStreamMute(AudioManager.STREAM_MUSIC)
         if (mute) tells = true
         mute || none && moves

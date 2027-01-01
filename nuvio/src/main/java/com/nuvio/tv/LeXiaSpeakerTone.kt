@@ -13,6 +13,8 @@ import kotlin.math.sqrt
  *   as overtones (the ear hears the deep note they belong to); the boxy middle goes, consonants and air come up.
  * - Voices, while someone speaks ([LeXiaVoiceSense]): their band of the middle comes up, the rumble under it,
  *   which hides them, goes down.
+ * - The TV turned down ([set]'s `quiet`): the ear loses the bass and the finest tones first (ISO 226), so those two
+ *   come up as it goes down. A small speaker has room for it just then; the voices stay where they are.
  * - A wide film: some weight in the bass, and room around a film that has next to nothing at its sides.
  *
  * The peaks this makes are held at the very end ([LeXiaSoundCharacter]). No delay; small filters, each over
@@ -29,11 +31,15 @@ internal class LeXiaSpeakerTone {
     private val voice = Filter()
     private val rumble = Filter()
     private val weight = Filter()
+    private val body = Filter()
+    private val fine = Filter()
     private var voiceDb = 0
     // How much of each is mixed in, ramped so a change is never a jump.
     private var speakerMix = 0f
     private var voiceMix = 0f
     private var wideMix = 0f
+    private var quietMix = 0f
+    private var quietTo = 0f
     private var roomMix = 0f
     private var speakerTo = 0f
     private var voiceTo = 0f
@@ -51,8 +57,8 @@ internal class LeXiaSpeakerTone {
     private var middles = 0f
     private var sides = 0f
 
-    /** Before each piece: what is wanted now. [voiceDb] 0: the voices as mixed; [talk]: how surely someone speaks (0 to 1). */
-    fun set(sampleRate: Int, speaker: Boolean, voiceDb: Int, wide: Boolean, talk: Float) {
+    /** Before each piece: what is wanted now. [voiceDb] 0: the voices as mixed; [talk]: how surely someone speaks (0 to 1); [quiet]: how far the TV is turned down (0 to 1). */
+    fun set(sampleRate: Int, speaker: Boolean, voiceDb: Int, wide: Boolean, talk: Float, quiet: Float = 0f) {
         if (rate != sampleRate) {
             rate = sampleRate
             val r = sampleRate.toDouble()
@@ -63,6 +69,8 @@ internal class LeXiaSpeakerTone {
             clear.peak(CLEAR_HZ, 0.7, CLEAR_DB, r)
             air.highShelf(AIR_HZ, AIR_DB, r)
             weight.peak(WEIGHT_HZ, 0.7, WEIGHT_DB, r)
+            body.peak(BODY_HZ, 0.8, BODY_DB, r)
+            fine.highShelf(FINE_HZ, FINE_DB, r)
             this.voiceDb = 0
             step = 1f / (RAMP_S * sampleRate)
             past = FloatArray((ROOM_S * sampleRate).toInt().coerceAtLeast(1))
@@ -75,6 +83,7 @@ internal class LeXiaSpeakerTone {
             rumble.lowShelf(RUMBLE_HZ, if (voiceDb >= 6) RUMBLE_STRONG_DB else RUMBLE_DB, sampleRate.toDouble())
         }
         speakerTo = if (speaker) 1f else 0f
+        quietTo = if (speaker) quiet.coerceIn(0f, 1f) else 0f
         voiceTo = if (voiceDb > 0) ALWAYS + (1 - ALWAYS) * talk else 0f
         wideTo = if (wide) 1f else 0f
         this.talk = talk
@@ -94,6 +103,11 @@ internal class LeXiaSpeakerTone {
             clear.run(m, s, n, speakerMix, speakerTo, step)
             air.run(m, s, n, speakerMix, speakerTo, step)
             speakerMix = towards(speakerMix, speakerTo, n * step)
+        }
+        if (quietMix > 0f || quietTo > 0f) {
+            body.run(m, n, quietMix, quietTo, step)
+            fine.run(m, s, n, quietMix, quietTo, step)
+            quietMix = towards(quietMix, quietTo, n * step)
         }
         if (voiceMix > 0f || voiceTo > 0f) {
             rumble.run(m, n, voiceMix, voiceTo, step)
@@ -157,13 +171,14 @@ internal class LeXiaSpeakerTone {
     }
 
     fun reset() {
-        for (f in listOf(deep, over, low, box, clear, air, voice, rumble, weight)) f.reset()
+        for (f in listOf(deep, over, low, box, clear, air, voice, rumble, weight, body, fine)) f.reset()
         past.fill(0f)
         pastAt = 0
         thick = 0f
         thicker = 0f
         // After a seek nothing fades in again.
         speakerMix = speakerTo
+        quietMix = quietTo
         voiceMix = voiceTo
         wideMix = wideTo
     }
@@ -294,6 +309,10 @@ internal class LeXiaSpeakerTone {
         private const val CLEAR_DB = 4.5
         private const val AIR_HZ = 8000.0
         private const val AIR_DB = 3.0
+        private const val BODY_HZ = 150.0
+        private const val BODY_DB = 4.0
+        private const val FINE_HZ = 7500.0
+        private const val FINE_DB = 2.0
         private const val VOICE_HZ = 1600.0
         private const val VOICE_DB = 3.5
         private const val VOICE_STRONG_DB = 6.0

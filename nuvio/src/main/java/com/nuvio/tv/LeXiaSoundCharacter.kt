@@ -50,6 +50,9 @@ object LeXiaSoundCharacter {
     /** "TV hoparlörü modu" is on and films are heard from the TV's own speakers ([LeXiaSoundPath]). */
     @Volatile var speaker: Boolean = false
 
+    /** How far the TV is turned down (0: as usual, 1: very low), as it tells ([LeXiaTvVolume]); only the speaker mode asks. */
+    @Volatile var quiet: Float = 0f
+
     /** How much voices come up (dB, 0 as mixed): their tones in a stereo film, their own channel in a 5.1 one. */
     @Volatile var voiceDb: Int = 0
 
@@ -198,7 +201,7 @@ object LeXiaSoundCharacter {
             val lift = if (mode == "dialogue") max(voiceDb, LEAST_DB) else voiceDb
             // A 5.1 film's voices are raised in its own voice channel; in stereo it is their tones that come up.
             val tones = if (many) !ownVoice else stereoSource
-            tone.set(r, speaker, if (tones) lift else 0, mode == "wide", talk)
+            tone.set(r, speaker, if (tones) lift else 0, mode == "wide", talk, if (plain) 0f else quiet)
             if (many) {
                 mix(n, mode, speaker, if (ownVoice) lift else 0, if (ownVoice) 1f else stepBack(voiceDb), hall, r)
                 tone.run(m, s, n)
