@@ -183,7 +183,7 @@ class RemoteWalkTest {
                     now == null -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} kumanda kayboldu")
                     !now.isShown || alphaOf(now) <= 0.05f -> problems.add("$page: ${name(s)} üzerinde ${arrow(key)} görünmeyen yere gitti: ${name(now)} (${why(now)})").also { if (pageStart !in pageStarts) pageStarts.add(pageStart) }
                     // Nothing showing that the remote can no longer get to (İzle and Fragman over a row).
-                    else -> for (v in unreachable(a, now)) problems.add("$page: ${name(s)} üzerinde ${arrow(key)} sonra ekranda ama gidilemiyor: ${name(v)}")
+                    else -> for (v in stillUnreachable(a, now)) problems.add("$page: ${name(s)} üzerinde ${arrow(key)} sonra ekranda ama gidilemiyor: ${name(v)}")
                 }
             }
             if (stop) return -1
@@ -252,6 +252,29 @@ class RemoteWalkTest {
             for ((_, d) in dirs) if (d != View.FOCUS_LEFT && d != View.FOCUS_RIGHT || !Press.endsRow(v, d)) v.focusSearch(d)?.let { if (it !in reached) todo.add(it) }
         }
         return shown.filter { it !in reached }
+    }
+
+    /**
+     * [unreachable], asked of the remote itself where a list has scrolled: its first shelf, scrolled out over the page's
+     * buttons, counts as standing above them (1 Ocak, Takvim's "Ay görünümü"). ▲ is really pressed, up through the
+     * list; a thing out of reach at every stop on the way is truly out of reach.
+     */
+    private fun stillUnreachable(a: Activity, from: View): List<View> {
+        var left = unreachable(a, from)
+        var at = from
+        for (i in 0 until 12) {
+            if (left.isEmpty() || a.isFinishing) break
+            val used = a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
+            a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP))
+            if (!used) at.focusSearch(View.FOCUS_UP)?.requestFocus()
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(800))
+            val now = a.window.decorView.findFocus() ?: break
+            if (now === at) break
+            at = now
+            val here = unreachable(a, at).toSet()
+            left = left.filter { it in here }
+        }
+        return left
     }
 
     private fun report() {

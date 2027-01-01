@@ -61,6 +61,8 @@ internal object EmbeddedSubtitleTimelineLoader {
     private const val MATROSKA_PGS_CODEC_ID = "S_HDMV/PGS"
     private const val MATROSKA_ASS_CODEC_ID = "S_TEXT/ASS"
     private const val MATROSKA_SSA_CODEC_ID = "S_TEXT/SSA"
+    private const val MATROSKA_LEGACY_ASS_CODEC_ID = "S_ASS"
+    private const val MATROSKA_LEGACY_SSA_CODEC_ID = "S_SSA"
     private const val MIN_INDEXED_CUES = 8
     private const val MIN_INDEXED_SPAN_MS = 30_000L
     private const val MAX_CACHE_ENTRIES = 2
@@ -333,21 +335,20 @@ internal object EmbeddedSubtitleTimelineLoader {
 
         val tracksPosition = resolvedPositions[ID_TRACKS] ?: directPositions[ID_TRACKS]
             ?: return null
-        val subtitleTracks = (
-            extractElementFromInitialProbe(
-                initialBytes = initialMetadata.initialBytes,
-                absolutePosition = tracksPosition,
-                expectedId = ID_TRACKS,
-                maxElementBytes = MAX_TRACKS_BYTES,
-            ) ?: fetchElementAt(
-                sourceUrl = sourceUrl,
-                sourceHeaders = sourceHeaders,
-                absolutePosition = tracksPosition,
-                expectedId = ID_TRACKS,
-                maxElementBytes = MAX_TRACKS_BYTES,
-                stats = stats,
-            )
-            )?.let(::parseSubtitleTracks).orEmpty()
+        val tracksBytes = extractElementFromInitialProbe(
+            initialBytes = initialMetadata.initialBytes,
+            absolutePosition = tracksPosition,
+            expectedId = ID_TRACKS,
+            maxElementBytes = MAX_TRACKS_BYTES,
+        ) ?: fetchElementAt(
+            sourceUrl = sourceUrl,
+            sourceHeaders = sourceHeaders,
+            absolutePosition = tracksPosition,
+            expectedId = ID_TRACKS,
+            maxElementBytes = MAX_TRACKS_BYTES,
+            stats = stats,
+        ) ?: return null
+        val subtitleTracks = parseSubtitleTracks(tracksBytes)
         if (subtitleTracks.isEmpty()) {
             return IndexedEmbeddedTimeline(
                 tracks = emptyList(),
@@ -1290,9 +1291,11 @@ internal object EmbeddedSubtitleTimelineLoader {
         )
     }
 
-    private fun isMatroskaAssCodec(codecId: String?): Boolean =
+    internal fun isMatroskaAssCodec(codecId: String?): Boolean =
         codecId.equals(MATROSKA_ASS_CODEC_ID, ignoreCase = true) ||
-            codecId.equals(MATROSKA_SSA_CODEC_ID, ignoreCase = true)
+            codecId.equals(MATROSKA_SSA_CODEC_ID, ignoreCase = true) ||
+            codecId.equals(MATROSKA_LEGACY_ASS_CODEC_ID, ignoreCase = true) ||
+            codecId.equals(MATROSKA_LEGACY_SSA_CODEC_ID, ignoreCase = true)
 
     private fun buildFallbackTrackLabel(track: MatroskaSubtitleTrack): String {
         val language = track.languageIetf?.takeIf { it.isNotBlank() }
@@ -1378,17 +1381,30 @@ internal object EmbeddedSubtitleTimelineLoader {
             }
         }
 
-        // The large element is read directly into one exact-size array. Avoid ByteArrayOutputStream
-        // and a second copy, which matters for a multi-megabyte Cues index.
-        return fetchRange(
-            sourceUrl = sourceUrl,
-            sourceHeaders = sourceHeaders,
-            start = absolutePosition,
-            length = totalSize.toInt(),
-            requirePartialContent = absolutePosition > 0L,
-            stats = stats,
-            requireExactLength = true,
-        )?.bytes
+        // Normal servers give the whole element in one answer, kept as it is (no second copy of a
+        // multi-megabyte Cues index). Looping handles proxies/CDNs that cap a 206 range response.
+        val total = totalSize.toInt()
+        var combined: ByteArray? = null
+        var filled = 0
+        while (filled < total) {
+            val start = absolutePosition + filled.toLong()
+            val chunk = fetchRange(
+                sourceUrl = sourceUrl,
+                sourceHeaders = sourceHeaders,
+                start = start,
+                length = total - filled,
+                requirePartialContent = start > 0L,
+                stats = stats,
+                requireExactLength = false,
+            )?.bytes ?: return null
+            if (chunk.isEmpty()) return null
+            if (filled == 0 && chunk.size == total) return chunk
+            val whole = combined ?: ByteArray(total).also { combined = it }
+            val count = minOf(chunk.size, total - filled)
+            chunk.copyInto(whole, filled, 0, count)
+            filled += count
+        }
+        return combined
     }
 
     private suspend fun fetchRange(
@@ -1635,6 +1651,7 @@ internal object EmbeddedSubtitleTimelineLoader {
 
     private fun readUnsigned(bytes: ByteArray, element: EbmlElement): Long? {
         val size = element.size ?: return null
+        if (size == 0L) return if (element.dataStart in 0..bytes.size) 0L else null
         if (size !in 1L..8L) return null
         val end = element.dataStart + size.toInt()
         if (end > bytes.size) return null

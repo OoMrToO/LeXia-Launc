@@ -23,9 +23,11 @@ class SubtitleZipTest {
     private fun decode(body: ResponseBody): String {
         val cls = Class.forName("com.nuvio.tv.core.player.SubtitleDownloadBody")
         val instance = cls.getField("INSTANCE").get(null)
-        val m = cls.getDeclaredMethod("decode", ResponseBody::class.java, String::class.java, Integer::class.java)
+        // The last one: the episode playing, for an archive with a whole season in it (1.2.0).
+        val m = cls.getDeclaredMethod("decode", ResponseBody::class.java, String::class.java, Integer::class.java,
+            Class.forName("com.nuvio.tv.core.player.SubtitleEpisode"))
         return try {
-            m.invoke(instance, body, "tr", null) as String
+            m.invoke(instance, body, "tr", null, null) as String
         } catch (e: InvocationTargetException) {
             throw e.targetException
         }

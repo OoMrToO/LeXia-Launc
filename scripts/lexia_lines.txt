@@ -66,9 +66,12 @@ OkHttpDataSource.Factory(com.nuvio.tv.LeXiaPlaybackSecurity.homeOnly(PlayerPlayb
 
 [core/player/FrameRateUtils.kt]
 com.nuvio.tv.LeXiaPlaybackSecurity.forSystemReader(sourceUrl, safeHeaders)
+val headers = com.nuvio.tv.LeXiaPlaybackSecurity.atHome(playlistUrl, headers)
+3x val headers = com.nuvio.tv.LeXiaPlaybackSecurity.goingTo(url, headers)
 
 [ui/screens/player/MatroskaChapterLoader.kt]
 .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)
+com.nuvio.tv.LeXiaPlaybackSecurity.mayGoStraight(originalUrl, resolvedUrl, headers)
 
 [ui/screens/player/autosync/EmbeddedSubtitleTimelineLoader.kt]
 .addNetworkInterceptor(com.nuvio.tv.LeXiaPlaybackSecurity.headerGuard)

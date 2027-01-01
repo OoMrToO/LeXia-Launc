@@ -378,7 +378,7 @@ internal class SourceMemory(context: Context) {
         .put("subtitles", JSONArray().apply {
             s.subtitles.forEach { put(JSONObject().put("url", it.url).put("language", it.language).put("label", it.label)) }
         })
-        .put("fileName", s.fileName).put("sizeBytes", s.sizeBytes)
+        .put("fileName", s.fileName).put("sizeBytes", s.sizeBytes).put("streamType", s.streamType)
 
     private fun fromJson(s: JSONObject): MediaStream? {
         val headers = s.optJSONObject("headers")?.let { h -> h.keys().asSequence().associateWith { h.optString(it) } }.orEmpty()
@@ -394,6 +394,7 @@ internal class SourceMemory(context: Context) {
             url = s.optString("url").takeIf { it.isNotBlank() } ?: return null,
             headers = headers,
             subtitles = subs,
+            streamType = s.optString("streamType"),
             fileName = s.optString("fileName"),
             sizeBytes = s.optLong("sizeBytes")
         )

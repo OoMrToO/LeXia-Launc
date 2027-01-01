@@ -86,3 +86,12 @@
 # MPV (Nuvio's second player engine). Its native code looks up classes and
 # methods under is.xyz.mpv by name, so R8 must keep the whole package (as Nuvio does).
 -keep class is.xyz.mpv.** { *; }
+
+# The copied player code writes every add-on and video address to the TV's log, and people's add-on addresses carry their
+# keys. Another program allowed to read the log (the maker's own, or one over USB/network debugging) could see them:
+# these lines are not in what TVs get. Warnings and errors stay (NuvioJsRepository.nuvioErrors reads them).
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

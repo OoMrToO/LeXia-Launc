@@ -15,8 +15,11 @@ internal object StoryWords {
         "yüreyece" to "yürüyece", "gelitirir|" to "getirir", "yahudi" to "Yahudi", "herkez" to "herkes",
         "yanlız" to "yalnız", "süpriz" to "sürpriz", "orjinal" to "orijinal", "ünvan" to "unvan"
     )
+    private val TR = java.util.Locale.forLanguageTag("tr")
+    /** A sentence begins with it as well: "Herşey bir gecede değişir" (31 Aralık). */
+    private fun capital(word: String) = word.replaceFirstChar { it.uppercase(TR) }
     // One look over the story for all of them.
-    private val ANY = Regex("(?<!\\p{L})(?:" + SLIPS.keys.joinToString("|") { "(?:" + it.removeSuffix("|") + (if (it.endsWith("|")) "(?!\\p{L})" else "") + ")" } + ")")
+    private val ANY = Regex("(?<!\\p{L})(?:" + SLIPS.keys.joinToString("|") { "(?:[" + it[0] + capital(it)[0] + "]" + it.drop(1).removeSuffix("|") + (if (it.endsWith("|")) "(?!\\p{L})" else "") + ")" } + ")")
     private val RIGHT = SLIPS.mapKeys { it.key.removeSuffix("|") }
     /** "Bayramı’ na": the ending stands by its word. */
     private val APART = Regex("(?<=\\p{L}[’']) (?=(?:na|nın|nin|nun|nün|nda|nde|ndan|nden)(?!\\p{L}))")
@@ -26,7 +29,11 @@ internal object StoryWords {
 
     fun clean(story: String): String {
         if (story.isBlank()) return story
-        val words = ANY.replace(story) { RIGHT[it.value] ?: it.value }
+        val words = ANY.replace(story) { m ->
+            val s = m.value
+            val right = RIGHT[s] ?: RIGHT[s.replaceFirstChar { it.lowercase(TR) }]
+            if (right == null) s else if (s[0].isUpperCase()) capital(right) else right
+        }
         return AFTER_STOP.replace(BEFORE_MARK.replace(APART.replace(words, ""), ""), " ")
     }
 }

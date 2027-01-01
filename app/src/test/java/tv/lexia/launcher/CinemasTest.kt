@@ -89,7 +89,9 @@ class CinemasTest {
     @Test fun theButtonsWords() {
         fun said(more: JSONObject.() -> Unit): String { val p = film(21, more); list(listOf(p)); return Cinemas.words(p) }
         val c = Calendar.getInstance().get(Calendar.YEAR)
-        assertEquals("Vizyonda  ·  8 Ocak'tan beri", said { put("release", "$c-01-08") })
+        // The last 8 January there was: in the year's first week this year's is still to come (1 Ocak).
+        val january = if (Calendar.getInstance().get(Calendar.DAY_OF_YEAR) < 8) c - 1 else c
+        assertEquals("Vizyonda  ·  8 Ocak'tan beri", said { put("release", "$january-01-08") })
         assertEquals("Vizyonda  ·  13 Kasım'dan beri", said { put("release", "${c - 1}-11-13") })
         assertEquals("Şu an sinemalarda", said { put("release", "") })
         assertEquals("Yakında vizyonda  ·  5 Şubat", said { put("release", "${c + 1}-02-05") })

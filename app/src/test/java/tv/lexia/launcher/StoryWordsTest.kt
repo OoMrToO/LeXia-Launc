@@ -14,6 +14,8 @@ class StoryWordsTest {
             "Cumhuriyet Bayramı’ na kadar" to "Cumhuriyet Bayramı’na kadar",
             "Türk istibarat teşkilatından birgün" to "Türk istihbarat teşkilatından bir gün",
             "olduğunu farkeden, onunla şavaşmak" to "olduğunu fark eden, onunla savaşmak",
+            "Herşey bir gecede değişir. Birgün, süpriz bir misafir gelir." to "Her şey bir gecede değişir. Bir gün, sürpriz bir misafir gelir.",
+            "İtirafte bulunur. Şavaş biter. Ünvanını alır." to "İtirafta bulunur. Savaş biter. Unvanını alır.",
             "Virüs yapar.Bu virüsün , ilacı" to "Virüs yapar. Bu virüsün, ilacı"
         )) assertEquals(right, StoryWords.clean(wrong))
     }

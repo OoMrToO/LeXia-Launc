@@ -5,6 +5,7 @@ Sahibinin Grundig Google TV'si için (kumanda/D-pad, Türkiye). Süren iş: `PRO
 ## Kullanıcı
 - Türkçe, kısa, sonuç önce, az teknik terim; telefondan okuyor. "Site" değil "dosya deposu".
 - Önce ne yapılacağını söyle, onay al; "yap/düzelt" derse doğrudan yap. Silici işler ve istenmemiş fikirler önce sorulur.
+- **Bakmadan, kontrol etmeden konuşulmaz** (31 Aralık): "yok", "gerekmez", "kalmadı" denmeden önce tamamına bakılır; bakılmadıysa "bakmadım" denir. Nuvio taraması 1.2.0 (`docs/NUVIO_1.2.0.md`) üzerinden yapılır, oradakiler yeniden önerilmez.
 - Öneri yapmadan önce: `grep -n "Reddedilenler" docs/HISTORY.md`; aynı fikir tekrarlanmaz. Kullanıcının cevap vermediği öneri reddedilmiş sayılır: Reddedilenler'e yazılır, "bekleyen" listesi tutulmaz, bir daha önerilmez. Ücretli yapay zekâ yok.
 - **Her fikir önce kullanım açısından düşünülür** (29 Aralık): kullanıcı tıkladığında her şey hazırdır, arkadaki işi görmez, beklemez, fark etmez. Hazırlık sunucuda ve liste TV'ye gelmeden biter; TV'ye ağır iş verilmez.
 - **Yeni özellik bağlamadan önce var olan özelliklere bakılır** (29 Aralık): aynı işi yapan sistem varsa o kullanılır ya da geliştirilir, yanına ikincisi kurulmaz. Fragmanın altyazısı TV'de o an çevrilir (`TrailerWords`).

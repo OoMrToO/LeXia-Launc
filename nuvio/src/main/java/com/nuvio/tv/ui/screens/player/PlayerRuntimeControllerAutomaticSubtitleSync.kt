@@ -154,6 +154,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                     url = selectedUrl,
                     headers = selectedSubtitle.headers.orEmpty(),
                     languageHint = selectedSubtitle.lang,
+                    episode = playingSubtitleEpisode(),
                 )
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -178,6 +179,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             var analysisOutcome: AutoSyncAnalysisOutcome? = null
             suspend fun search(withAlternatives: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
                 selectedSubtitleHeaders = selectedSubtitle.headers.orEmpty(),
@@ -337,6 +339,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             var analysisOutcome: AutoSyncAnalysisOutcome? = null
             suspend fun search(withAlternatives: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
                 selectedSubtitleHeaders = selectedSubtitle.headers.orEmpty(),
@@ -486,6 +489,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             var startupSearch = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH
             suspend fun search(ass: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
                 selectedSubtitleHeaders = selectedSubtitle.headers.orEmpty(),
@@ -640,12 +644,21 @@ private suspend fun PlayerRuntimeController.applyLibassAutoSyncResult(
     } ?: return false
     if (!stillApplicable()) return false
     if (chosenSubtitle.url != selectedUrl) selectAddonSubtitle(chosenSubtitle)
-    AutoSyncLibassSubtitles.apply(
+    val external = activeLibassExternalSubtitleKey == chosenSubtitle.url
+    val committed = AutoSyncLibassSubtitles.apply(
         assHandler = assHandler,
         trackId = buildAddonSubtitleTrackId(chosenSubtitle),
         retimedText = retimed,
+        preferExternalTrack = external,
+        preRegister = !external,
+        shouldCommit = {
+            stillApplicable() && (!external || activeLibassExternalSubtitleKey == chosenSubtitle.url)
+        },
+        // The plain file still on its way must not replace the synced copy.
+        onCommitted = { if (external) cancelLibassAddonSubtitleLoad() },
     )
-    return true
+    if (committed) invalidateLibassOverlay()
+    return committed
 }
 
 /**
