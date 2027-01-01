@@ -131,12 +131,14 @@ object LeXiaPictureFit {
         var refused = 0
         var empty = 0
         var lit = false
+        /** Looks at the playing film that told nothing, one after another: a very dark film, or a TV that darkens what it hands out. */
+        var dim = 0
         var told: Boolean? = null
         /** When the shape was first known. */
         var knownAt = 0L
 
         /** Some TVs do not let the film's picture be seen at all. */
-        val unseen: Boolean get() = !lit && (refused >= 8 || empty >= 20)
+        val unseen: Boolean get() = !lit && (refused >= 8 || empty >= 20) || shape.inside == null && dim >= 60
     }
 
     private class Watch(private val root: View) {
@@ -224,11 +226,13 @@ object LeXiaPictureFit {
             // Before the film's first pictures there is nothing to see: that is not the TV hiding them.
             var plays = true
             if (mpv != null) {
-                // mpv's surface shows the fit too: only the plain picture tells the film's shape.
-                if (mpvDrawn != AspectMode.ORIGINAL || SystemClock.uptimeMillis() - mpvDrawnAt < 300) {
+                // mpv's surface shows the fit too: only the plain picture tells the film's shape. A fit that changes
+                // nothing so far leaves it plain: the film may have begun with a sign that fills the screen.
+                if (!mpvPlain || SystemClock.uptimeMillis() - mpvDrawnAt < 300) {
                     if (mpvWaits) later(150)
                     return
                 }
+                if (film.shape.inside != null && runCatching { mpv.mpv.getPropertyString("pause") }.getOrNull() == "yes") return later(1_000)
                 at = mpv
                 frame = mpv.width.toFloat() / mpv.height
             } else {
@@ -246,6 +250,7 @@ object LeXiaPictureFit {
                 if (of !== film) return@look
                 val now = SystemClock.uptimeMillis()
                 if (s.given && !s.empty) of.lit = true else if (plays) { if (s.empty) of.empty++ else of.refused++ }
+                if (s.inside != null) of.dim = 0 else if (plays && s.given && !s.empty) of.dim++
                 val new = s.inside != null && of.shape.saw(now, s.inside, frame)
                 if (new && of.knownAt == 0L) of.knownAt = now
                 if (new || of.unseen) runCatching { check() }
@@ -292,6 +297,7 @@ object LeXiaPictureFit {
         /** The fit mpv shows now, since when, and whether the one chosen waits for the film's shape. */
         private var mpvDrawn: AspectMode? = null
         private var mpvDrawnAt = 0L
+        private var mpvPlain = false
         private var mpvWaits = false
 
         private fun mpvCheck() {
@@ -321,7 +327,7 @@ object LeXiaPictureFit {
             val hidden = video != null && abs(video / viewAspect - 1f) < 0.03f
             val own = if (!hidden) LeXiaInside.WHOLE else film.shape.inside ?: if (film.unseen) LeXiaBars.usual(video!!) else null
             mpvWaits = own == null && shaped(mode)
-            if (hidden && !looking && (mpvWaits || listOpen)) look()
+            if (hidden && !looking && (mpvWaits || listOpen || mpvPlain && shaped(mode))) look()
             val draw = if (mpvWaits) AspectMode.ORIGINAL else mode
             val key = "$mode|$draw|$video|$viewAspect|$own"
             if (key == mpvApplied) return
@@ -352,7 +358,8 @@ object LeXiaPictureFit {
             }.isSuccess
             // Needing the film's shape and not knowing it yet: asked again on a later frame.
             if (ok && (!shaped(mode) || video != null)) mpvApplied = key
-            if (ok && draw != mpvDrawn) { mpvDrawn = draw; mpvDrawnAt = now }
+            val plain = draw == AspectMode.ORIGINAL || hidden && shaped(draw) && abs(scale.scaleX - 1f) < 0.01f && abs(scale.scaleY - 1f) < 0.01f
+            if (ok && (draw != mpvDrawn || plain != mpvPlain)) { mpvDrawn = draw; mpvPlain = plain; mpvDrawnAt = now }
             val changes = scaled(mode).let { abs(it.scaleX - 1f) > 0.01f || abs(it.scaleY - 1f) > 0.01f }
             tell(mode, changes, if (video == null) null else own, if (own == null || video == null) null else different(::scaled))
             said = "${modeName(mode)} · öteki oynatıcı${if (ok) "" else " · uygulanamadı"}" + bars(own)
