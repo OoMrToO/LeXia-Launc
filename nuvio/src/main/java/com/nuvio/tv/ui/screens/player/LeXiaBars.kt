@@ -60,8 +60,11 @@ internal object LeXiaBars {
         var sum = 0L
         var n = 0
         var y = high
-        while (y < h - high) { var x = side; while (x < w - side) { sum += light(y * w + x); n++; x += 5 }; y += 5 }
-        if (n == 0 || sum / n < SEEN) return null
+        var least = 255
+        var most = 0
+        while (y < h - high) { var x = side; while (x < w - side) { val l = light(y * w + x); sum += l; least = min(least, l); most = max(most, l); n++; x += 5 }; y += 5 }
+        // One plain colour is no film: some TVs hand that out in its place.
+        if (n == 0 || sum / n < SEEN || most - least < NOISE) return null
         // Half a line more: no thin black line may stay at the edge.
         fun part(bar: Int, of: Int) = if (bar < 2) 1f else 1f - (2 * bar + 1f) / of
         return LeXiaInside(part(side, w), part(high, h))
@@ -107,49 +110,86 @@ internal object LeXiaBars {
 
 /**
  * The film's own shape out of many looks at it. One look may be wrong (a dark scene, a logo before the film), so it is
- * taken when four in a row agree. More picture than was thought is believed soon, less only after a good while; a film
- * that goes back and forth (some scenes in IMAX) keeps the larger, and the picture stands still.
+ * taken when four in a row agree. More picture than was thought is believed soon, less only after a good while. In a
+ * film with both (some scenes in IMAX, a studio's sign first) the shape it has most of the time counts and the picture
+ * stands still: two full scenes used to end "Kırp" for the rest of the film (1 Ocak).
  */
 internal class LeXiaShape {
     var inside: LeXiaInside? = null
         private set
     private var last: LeXiaInside? = null
     private var times = 0
-    private var since = 0L
     private var most: LeXiaInside? = null
     private var looks = 0
-    private var shrunk = false
-    private var steady = false
+    /** When it was last looked at, and until when what was thought before a long pause is taken for old. */
+    private var lookedAt = -1L
+    private var oldUntil = -1L
+    /** The shape with bars, and for how long that and a larger picture were seen. */
+    private var narrow: LeXiaInside? = null
+    private var narrowMs = 0L
+    private var largerMs = 0L
+    private var grew = false
+    /** The looks that saw less than [inside], one after another: the most of them, since when, how often. */
+    private var less: LeXiaInside? = null
+    private var lessSince = 0L
+    private var lessTimes = 0
 
-    /** The last look saw more of the film than was thought: worth another look at once. */
-    val doubted: Boolean get() = inside?.let { h -> last?.let { !h.near(it) && it.wide >= h.wide - LeXiaInside.NEAR && it.tall >= h.tall - LeXiaInside.NEAR } } == true
+    private fun holds(a: LeXiaInside, b: LeXiaInside) = a.wide >= b.wide - LeXiaInside.NEAR && a.tall >= b.tall - LeXiaInside.NEAR
+
+    /** Bars seen long enough, and most of the time: a full scene changes nothing. */
+    private val sure: Boolean get() = inside != null && inside == narrow && narrowMs >= SURE_MS && narrowMs >= largerMs
+
+    /** The last look does not fit what is thought, and another at once would settle it. */
+    val doubted: Boolean get() {
+        val h = inside ?: return false
+        val l = last ?: return false
+        return !h.near(l) && if (holds(l, h)) !sure else lookedAt < oldUntil
+    }
 
     /** [seen] at [now], of a frame [frame] wide to its height; true when [inside] is another now. */
     fun saw(now: Long, seen: LeXiaInside, frame: Float): Boolean {
-        if (last?.near(seen) == true) times++ else { last = seen; times = 1; since = now }
+        val passed = if (lookedAt < 0) 0L else now - lookedAt
+        if (passed > OLD_MS) { oldUntil = now + OLD_MS; less = null }
+        lookedAt = now
+        if (last?.near(seen) == true) times++ else { last = seen; times = 1 }
         val have = inside
         if (have == null) {
             looks++
             val all = (most?.with(seen) ?: seen).also { most = it }
             // Black on all four sides is mostly a studio's sign on an empty screen, hardly ever a film.
-            inside = when {
+            val first = when {
                 times >= AGREE && !seen.framed && LeXiaBars.known(seen, frame) -> seen
                 looks >= (if (all.framed) LONG else ENOUGH) -> all
                 else -> return false
             }
+            inside = first
+            narrow = first
             return true
         }
-        if (have.near(seen)) return false
-        val more = seen.wide >= have.wide - LeXiaInside.NEAR && seen.tall >= have.tall - LeXiaInside.NEAR
-        if (more) {
-            if (times < 2) return false
-            if (shrunk) steady = true
+        val spent = passed.coerceAtMost(MOST_MS)
+        narrow?.let { n -> if (n.near(seen)) narrowMs += spent else if (holds(seen, n)) largerMs += spent }
+        if (have.near(seen)) { less = null; return false }
+        if (holds(seen, have)) {
+            less = null
+            if (times < 2 || sure) return false
+            grew = true
             inside = have.with(seen)
-        } else {
-            if (steady || times < 4 || now - since < LONG_MS || !LeXiaBars.known(seen, frame)) return false
-            shrunk = true
-            inside = seen
+            return true
         }
+        // Less than was thought. Darker edges in between are part of the same shape: the most of it is what counts.
+        val all = less?.with(seen) ?: seen
+        if (less?.near(all) != true) { if (less == null) lessSince = now; lessTimes = 0 }
+        less = all
+        if (all.near(seen)) lessTimes++
+        if (lessTimes < AGREE || (now >= oldUntil && now - lessSince < LONG_MS)) return false
+        if (!LeXiaBars.known(all, frame)) { if (now - lessSince >= LONG_MS) less = null; return false }
+        // It was larger again after bars once already: now the bars have to be what is seen most.
+        if (narrow?.near(all) == true) { if (grew && narrowMs < largerMs) return false }
+        else { largerMs += narrowMs; narrowMs = now - lessSince }
+        narrow = all
+        inside = all
+        less = null
+        oldUntil = -1L
         return true
     }
 
@@ -158,6 +198,10 @@ internal class LeXiaShape {
         const val ENOUGH = 8
         const val LONG = 40
         const val LONG_MS = 15_000L
+        const val SURE_MS = 15_000L
+        /** Longer than between two looks while a fit is on. */
+        const val OLD_MS = 10_000L
+        const val MOST_MS = 5_000L
     }
 }
 

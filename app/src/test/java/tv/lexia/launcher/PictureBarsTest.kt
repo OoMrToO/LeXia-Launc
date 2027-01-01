@@ -159,4 +159,14 @@ class PictureBarsTest {
         assertTrue(LeXiaPictureFit.status, LeXiaPictureFit.status.contains("bant ölçülemedi"))
         assertTrue(stage.now.isPlaying)
     }
+
+    /** What the TV hands out is too dark to read from beginning to end: "Kırp" does not measure for ever. */
+    @Test fun aPictureTooDarkToRead() {
+        open(0.744f)
+        LeXiaPictureFit.shows = { IntArray(480 * 270) { i -> val v = 4 + (i * 31) % 14; (255 shl 24) or (v shl 16) or (v shl 8) or v } }
+        val lines = list()
+        choose(lines, AspectMode.FULL_SCREEN)
+        assertTrue("never filled: ${size()}", drawUntil { near(size(), 2581 to 1452) })
+        assertTrue(stage.now.isPlaying)
+    }
 }

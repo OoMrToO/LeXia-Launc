@@ -75,6 +75,7 @@ object LeXiaSoundPath {
             LeXiaNuvio.nightMode(app) != "off", dialogue, character, speakerMode, loud || LeXiaNuvio.keptLouder(app) > 0
         )
         centreDb = if (want) dialogue else 0
+        LeXiaTvVolume.read(app)
         LeXiaSoundCharacter.ownMix = want
         LeXiaSoundCharacter.speaker = want && speakerMode
         LeXiaSoundCharacter.voiceDb = if (want) voiceDb(dialogue, speakerMode) else 0

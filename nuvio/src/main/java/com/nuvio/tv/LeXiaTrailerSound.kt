@@ -39,6 +39,7 @@ object LeXiaTrailerSound {
         val nightNow = NightMode.fromSettingValue(LeXiaNuvio.nightMode(app))
         val kept = LeXiaNuvio.keptLouder(app)
         val here = LeXiaSoundPath.here(app)
+        LeXiaTvVolume.read(app)
         val worked = LeXiaSoundPath.wanted(here, LeXiaNuvio.opticalPassthrough(app), nightNow != NightMode.OFF, dialogue, character || hall, speaker, kept > 0)
         settings = Settings(here, worked, speaker, character, hall, LeXiaSoundPath.voiceDb(dialogue, speaker), nightNow, kept)
     }

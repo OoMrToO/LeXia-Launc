@@ -25,7 +25,8 @@ import kotlin.math.pow
  *
  * - night: whispers come up, explosions really go down, talk stays about where it is. The bass is held
  *   back more than the rest: it is what goes through the walls.
- * - louder: what is quiet gets all of it, what is loud already less and less, so nothing is crushed.
+ * - louder: what is quiet gets all of it, what is loud already less and less, so nothing is crushed. The bass
+ *   is asked on its own (1 Ocak): a loud one took the whole lift back, and the voices over it went down by 3 dB.
  *
  * At the very end a limiter that looks as far ahead as the piece of sound it was given: it is down before
  * the peak comes, without a step. No delay (Media3 would not account for one).
@@ -50,13 +51,22 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
     private var usual = USUAL_DB
     private var nightDb = 0f
     private var louderDb = 0f
+    /** The same without the bass: its loudness, and how much of "louder" it gets. */
+    private var clearPower = 0f
+    private var clearDb = 0f
     /** The gain, the bass's share of it and the limiter, as the last block ended. */
     private var gain = 1f
     private var deep = 1f
+    private var bass = 1f
     private var held = 1f
     private var lowCoef = 0f
     private var low1 = FloatArray(0)
     private var low2 = FloatArray(0)
+    /** Under [BASS_HZ] of each channel, and of what is left above it. */
+    private var bassCoef = 0f
+    private var bass1 = FloatArray(0)
+    private var bass2 = FloatArray(0)
+    private var basses = FloatArray(0)
     private var x = FloatArray(0)
     private var shorts = ShortArray(0)
     /** How far the limiter must be down in each block of the piece. */
@@ -82,6 +92,9 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
             lowCoef = 1f - exp(-2.0 * Math.PI * DEEP_HZ / r).toFloat()
             low1 = FloatArray(ch)
             low2 = FloatArray(ch)
+            bassCoef = 1f - exp(-2.0 * Math.PI * BASS_HZ / r).toFloat()
+            bass1 = FloatArray(ch)
+            bass2 = FloatArray(ch)
         }
         val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         val output = replaceOutputBuffer(inputBuffer.remaining())
@@ -122,6 +135,8 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
         val blocks = (n + BLOCK - 1) / BLOCK
         if (needs.size < blocks) needs = FloatArray(blocks)
         val nights = curve != null || deep != 1f
+        val apart = up > 0f || bass != 1f
+        if (apart && basses.size < n * ch) basses = FloatArray(n * ch)
         var most = 0f
         for (b in 0 until blocks) {
             val from = b * BLOCK
@@ -136,11 +151,16 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
             val wantNight = curve?.at(level, usual) ?: 0f
             nightDb += (wantNight - nightDb) * follow(if (wantNight < nightDb) DOWN_MS else UP_MS, part)
             // What is loud already gets less of the lift.
-            val over = level + nightDb + up - FULL_DB
-            val wantLouder = if (over > 0 && up > 0) max(0f, up - over * SQUEEZE) else up
-            louderDb += (wantLouder - louderDb) * follow(if (wantLouder < louderDb) DOWN_MS else UP_MS, part)
-            val top = lift(x, from, to, ch, nights,
-                if (abs(nightDb + louderDb) < 0.01f) 1f else db(nightDb + louderDb),
+            louderDb = squeezed(louderDb, level, up, part)
+            if (apart) {
+                val clear = clear(x, from, to, ch) / ((to - from) * min(ch, 2))
+                clearPower += (clear - clearPower) * follow(if (clear > clearPower) HEAR_MS else FORGET_MS, part)
+                clearDb = squeezed(clearDb, 10 * log10(clearPower + 1e-10f), up, part)
+            } else clearDb = louderDb
+            val top = lift(x, from, to, ch, nights, apart,
+                if (abs(nightDb + clearDb) < 0.01f) 1f else db(nightDb + clearDb),
+                // (Never more of it for the bass than for the rest.)
+                if (clearDb - louderDb < 0.02f) 1f else db(louderDb - clearDb),
                 if (nightDb > 0.02f) db(-DEEP_UP * nightDb) else if (nightDb < -0.02f) db(DEEP_DOWN * nightDb) else 1f)
             needs[b] = if (top > CEILING) CEILING / top else 1f
             if (top > most) most = top
@@ -148,9 +168,46 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
         if (most > CEILING || held < 1f) hold(x, n, ch, blocks)
     }
 
+    /** "Louder" now, on its way from [now]: [up], and less of it the louder ([level]) the film is there. */
+    private fun squeezed(now: Float, level: Float, up: Float, part: Float): Float {
+        val over = level + nightDb + up - FULL_DB
+        val want = if (over > 0 && up > 0) max(0f, up - over * SQUEEZE) else up
+        return now + (want - now) * follow(if (want < now) DOWN_MS else UP_MS, part)
+    }
+
+    /** One block without its bass (power, all channels); the bass itself goes into [basses]. */
+    private fun clear(x: FloatArray, from: Int, to: Int, ch: Int): Float {
+        val coef = bassCoef
+        val basses = basses
+        var sum = 0f
+        for (c in 0 until ch) {
+            var p = bass1[c]
+            var q = bass2[c]
+            var i = from * ch + c
+            val end = to * ch
+            while (i < end) {
+                p += coef * (x[i] - p)
+                basses[i] = p
+                val h = x[i] - p
+                q += coef * (h - q)
+                val v = h - q
+                sum += v * v
+                i += ch
+            }
+            bass1[c] = p
+            bass2[c] = q
+        }
+        return sum
+    }
+
     /** One block with its gain and its bass, gliding there from the last one's; its highest sample. */
-    private fun lift(x: FloatArray, from: Int, to: Int, ch: Int, nights: Boolean, gainTo: Float, deepTo: Float): Float {
+    private fun lift(x: FloatArray, from: Int, to: Int, ch: Int, nights: Boolean, apart: Boolean, gainTo: Float, bassTo: Float, deepTo: Float): Float {
         var g = gain
+        var j = bass
+        val dj = (bassTo - j) / (to - from)
+        // (Most of a film has no loud bass: nothing is done to it then.)
+        val bassy = apart && (j != 1f || bassTo != 1f)
+        bass = bassTo
         var k = deep
         val dg = (gainTo - g) / (to - from)
         val dk = (deepTo - k) / (to - from)
@@ -161,7 +218,7 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
         var top = 0f
         var i = from * ch
         for (f in from until to) {
-            g += dg; k += dk
+            g += dg; k += dk; j += dj
             for (c in 0 until ch) {
                 var v = x[i]
                 if (nights) {
@@ -171,6 +228,7 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
                     low2[c] = q
                     v += (k - 1f) * q
                 }
+                if (bassy) v += (j - 1f) * basses[i]
                 v *= g
                 x[i++] = v
                 val a = abs(v)
@@ -206,6 +264,9 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
 
     override fun onFlush() {
         power = 0f
+        clearPower = 0f
+        bass1.fill(0f)
+        bass2.fill(0f)
         // After a jump in the film: where it was left, not from silence, so the first word does not swell.
         held = 1f
         low1.fill(0f)
@@ -215,8 +276,8 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
     override fun onReset() {
         onFlush()
         usual = USUAL_DB
-        nightDb = 0f; louderDb = 0f
-        gain = 1f; deep = 1f
+        nightDb = 0f; louderDb = 0f; clearDb = 0f
+        gain = 1f; deep = 1f; bass = 1f
     }
 
     private companion object {
@@ -226,6 +287,8 @@ internal class LeXiaLoudness(private val louder: GainAudioProcessor, private val
         /** 1.3 ms. */
         const val BLOCK = 64
         const val DEEP_HZ = 120.0
+        /** Voices begin to be told from the bass here. */
+        const val BASS_HZ = 250.0
         /** Where a film's usual loudness (rms) is taken to be until it is heard; below [SILENT_DB] nothing tells of it. */
         const val USUAL_DB = -24f
         const val SILENT_DB = -48f

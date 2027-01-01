@@ -142,6 +142,38 @@ class LeXiaLoudnessTest {
         }
     }
 
+    /** The loudness (dB, rms) of the tone of [hz] alone in [x], in seconds [from] to [to]. */
+    private fun only(x: FloatArray, hz: Double, from: Double, to: Double): Double {
+        var a = 0.0; var b = 0.0
+        val first = (from * 48000).toInt(); val last = (to * 48000).toInt()
+        for (i in first until last) { val w = 2 * Math.PI * hz * i / 48000; a += x[i] * sin(w); b += x[i] * cos(w) }
+        return 20 * log10(sqrt(2 * (a * a + b * b)) / (last - first))
+    }
+
+    /** 1 Ocak: the speaker mode's 3 dB were taken back as soon as the bass was loud, and the voices over it went down with them. */
+    @Test fun aLoudBassDoesNotTurnTheVoicesDown() {
+        LeXiaSoundCharacter.speaker = true
+        for (hz in listOf(50.0, 100.0, 150.0)) for (bass in listOf(-12.0, -8.0)) {
+            val out = run(processor(), 48_000 * 9) { i -> tone(1500.0, -26.0)(i) + if (i in 48_000 * 4 until 48_000 * 7) tone(hz, bass)(i) else 0f }
+            val alone = only(out, 1500.0, 3.0, 3.9)
+            for ((from, to) in listOf(4.1 to 4.4, 5.5 to 6.5, 7.1 to 7.4)) {
+                val moved = only(out, 1500.0, from, to) - alone
+                assertTrue("$hz Hz at $bass dB, $from s: the voice moved $moved dB", moved in -1.0..0.5)
+            }
+            assertTrue("$hz Hz at $bass dB comes up by ${only(out, hz, 5.5, 6.5) - bass}", only(out, hz, 5.5, 6.5) - bass < 2.5)
+            assertTrue(out.all { it in -0.9701f..0.9701f })
+        }
+    }
+
+    /** What is loud itself is still squeezed, whatever it is. */
+    @Test fun aLoudSceneIsNotMadeLouderStill() {
+        LeXiaSoundCharacter.speaker = true
+        for (hz in listOf(60.0, 500.0, 2000.0)) {
+            val out = run(processor(), 96_000, film = tone(hz, -7.0))
+            assertTrue("$hz Hz: ${level(out, 1.5, 2.0)}", level(out, 1.5, 2.0) < -5.5)
+        }
+    }
+
     @Test fun speakerModeIsFullerByItself() {
         LeXiaSoundCharacter.speaker = true
         val out = run(processor(), 96_000, film = tone(500.0, -30.0))
